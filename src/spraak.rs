@@ -1,9 +1,9 @@
-//! Overgenomen uit Computer Afstandsbediening (app/src/spraak.rs, 0.5.1).
-//! Meldingen uitspreken:
-//! - JAWS via de JAWS-COM-API (FreedomSci.JawsApi, SayString) als JAWS draait;
-//! - anders via het venster (een live-regio die NVDA en Verteller voorlezen) als het programma vooraan staat;
-//! - anders met de Windows-stem (SAPI), zodat een melding altijd hoorbaar is.
-//! Elke melding komt ook in het logboek.
+//! Taken from Computer Afstandsbediening (app/src/spraak.rs, 0.5.1).
+//! Speaking announcements:
+//! - JAWS via the JAWS COM API (FreedomSci.JawsApi, SayString) if JAWS is running;
+//! - otherwise via the window (a live region that NVDA and Narrator read) if the program is in front;
+//! - otherwise with the Windows voice (SAPI), so an announcement is always audible.
+//! Every announcement also goes into the log.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -23,13 +23,13 @@ static TX: OnceLock<Mutex<mpsc::Sender<String>>> = OnceLock::new();
 type UiMelder = Box<dyn Fn(String) + Send + Sync>;
 static UI: OnceLock<UiMelder> = OnceLock::new();
 
-/// Het venster laat een melding voorlezen via een live-regio (alleen als het vooraan staat).
+/// The window speaks an announcement via a live region (only if it is in front).
 pub fn zet_ui_melder(f: impl Fn(String) + Send + Sync + 'static) {
     let _ = UI.set(Box::new(f));
 }
 
 pub fn zeg(tekst: &str) {
-    crate::basis::schrijf(&format!("Melding: {}", tekst));
+    crate::basis::schrijf(&format!("Announcement: {}", tekst));
     zeg_zonder_log(tekst);
 }
 
@@ -42,10 +42,10 @@ pub fn zeg_zonder_log(tekst: &str) {
         std::thread::Builder::new().name("spraak".into()).spawn(move || spraak_draad(rx)).expect("spraakdraad");
         Mutex::new(tx)
     });
-    let _ = tx.lock().unwrap().send(tekst.to_string());
+    let _ = crate::basis::slot(tx).send(tekst.to_string());
 }
 
-/// Staat een venster van dit programma vooraan?
+/// Is a window of this program in front?
 pub fn wij_vooraan() -> bool {
     unsafe {
         let hwnd: HWND = GetForegroundWindow();
@@ -114,7 +114,7 @@ fn spraak_draad(rx: mpsc::Receiver<String>) {
         if let Some(v) = &sapi {
             let h = HSTRING::from(tekst.as_str());
             unsafe {
-                let _ = v.Speak(PCWSTR(h.as_ptr()), 1, None); // 1 = asynchroon
+                let _ = v.Speak(PCWSTR(h.as_ptr()), 1, None); // 1 = asynchronous
             }
         }
     }
@@ -132,7 +132,7 @@ unsafe fn jaws_zeg(disp: &IDispatch, tekst: &str) -> windows::core::Result<()> {
     let namen = [PCWSTR(naam.as_ptr())];
     let mut id = 0i32;
     disp.GetIDsOfNames(&GUID::zeroed(), namen.as_ptr(), 1, 0x0409, &mut id)?;
-    // Argumenten in omgekeerde volgorde: eerst bFlush (false), dan de tekst.
+    // Arguments in reverse order: first bFlush (false), then the text.
     let mut args = [VARIANT::from(false), VARIANT::from(BSTR::from(tekst))];
     let params = DISPPARAMS { rgvarg: args.as_mut_ptr(), rgdispidNamedArgs: std::ptr::null_mut(), cArgs: 2, cNamedArgs: 0 };
     disp.Invoke(id, &GUID::zeroed(), 0, DISPATCH_METHOD, &params, None, None, None)

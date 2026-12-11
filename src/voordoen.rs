@@ -1,6 +1,6 @@
-//! [V01-V06] Voordoen en nadoen (Jaap, 7 dec 2026): het programma kijkt mee hoe jij iets doet (toetsen, programma, venster),
-//! jij haalt foutjes eruit (Ctrl+Alt+Backspace, "foutje" zeggen, of achteraf in de lijst), en daarna doet het programma het snel na.
-//! Wachtwoorden worden nooit onthouden. Alles staat versleuteld (DPAPI) in voorgedaan.dat; nooit in het logboek.
+//! [V01-V06] Show and repeat (Jaap, 7 Dec 2026): the program watches how you do something (keys, program, window),
+//! you remove mistakes (Ctrl+Alt+Backspace, say "foutje", or later in the list), and then the program repeats it quickly.
+//! Passwords are never remembered. Everything is stored encrypted (DPAPI) in voorgedaan.dat; never in the log.
 
 use crate::basis::{self, t};
 use crate::computer::{self, Actie, Risico, Uitkomst};
@@ -48,7 +48,7 @@ fn melder() -> &'static Mutex<Option<Box<dyn Fn(String) + Send>>> {
     M.get_or_init(|| Mutex::new(None))
 }
 
-/// Wat het hoofdvenster laat horen (statusregel + schermlezer).
+/// What the main window announces (status line + screen reader).
 pub fn zet_melder(f: impl Fn(String) + Send + 'static) {
     *melder().lock().unwrap() = Some(Box::new(f));
 }
@@ -63,12 +63,12 @@ pub fn bezig() -> bool {
     BEZIG.load(Ordering::SeqCst)
 }
 
-// ---------------------------------------------------------------- [V01] meekijken
+// ---------------------------------------------------------------- [V01] watching
 
 unsafe extern "system" fn haak(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code >= 0 && (wp.0 as u32 == WM_KEYDOWN || wp.0 as u32 == WM_SYSKEYDOWN) {
         let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
-        // Eigen nagedane toetsen (en die van andere programma's die toetsen sturen) niet meenemen.
+        // Ignore keys we injected ourselves (and keys sent by other programs).
         if k.flags.0 & LLKHF_INJECTED.0 == 0 {
             let neer = |vk: i32| (GetAsyncKeyState(vk) as u16 & 0x8000) != 0;
             let t = Toets {
@@ -89,7 +89,7 @@ unsafe extern "system" fn haak(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     CallNextHookEx(None, code, wp, lp)
 }
 
-/// Beginnen met meekijken.
+/// Start watching.
 pub fn start() -> Result<String, String> {
     if bezig() {
         return Ok(t("Ik kijk al mee.", "I am already watching."));
@@ -98,7 +98,7 @@ pub fn start() -> Result<String, String> {
     *ZENDER.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(tx);
     *OPNAME.lock().unwrap() = Some(Opname { stappen: vec![], laatste_venster: 0, wachtwoord: false });
     BEZIG.store(true, Ordering::SeqCst);
-    // De haak heeft een eigen draad met een berichtenlus nodig.
+    // The hook needs its own thread with a message loop.
     let (klaar_tx, klaar_rx) = mpsc::channel::<bool>();
     std::thread::spawn(move || unsafe {
         HAAK_DRAAD.store(windows::Win32::System::Threading::GetCurrentThreadId(), Ordering::SeqCst);
@@ -116,7 +116,7 @@ pub fn start() -> Result<String, String> {
     if !klaar_rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false) {
         BEZIG.store(false, Ordering::SeqCst);
         *OPNAME.lock().unwrap() = None;
-        basis::schrijf("Meekijken: de toetsenbordhaak lukte niet.");
+        basis::schrijf("Watching: the keyboard hook failed.");
         return Err(t("Meekijken lukt niet: Windows staat het niet toe.", "Watching does not work: Windows does not allow it."));
     }
     std::thread::spawn(move || {
@@ -124,14 +124,14 @@ pub fn start() -> Result<String, String> {
             verwerk(k);
         }
     });
-    basis::schrijf("Meekijken gestart (toetsen worden niet in het logboek gezet).");
+    basis::schrijf("Watching started (keys are not written to the log).");
     Ok(t(
         "Ik kijk mee. Doe het maar voor. Foutje? Druk Control Alt Backspace of zeg foutje. Klaar? Druk Control Alt K.",
         "I am watching. Go ahead and show me. A mistake? Press Control Alt Backspace or say mistake. Done? Press Control Alt K.",
     ))
 }
 
-/// Stoppen met meekijken; geeft de stappen terug.
+/// Stop watching; returns the steps.
 pub fn stop() -> Vec<Value> {
     BEZIG.store(false, Ordering::SeqCst);
     let d = HAAK_DRAAD.swap(0, Ordering::SeqCst);
@@ -145,16 +145,16 @@ pub fn stop() -> Vec<Value> {
     }
     std::thread::sleep(Duration::from_millis(150));
     let o = OPNAME.lock().unwrap().take();
-    basis::schrijf("Meekijken gestopt.");
+    basis::schrijf("Watching stopped.");
     let mut stappen = o.map(|o| o.stappen).unwrap_or_default();
-    // Een venster aan het eind zonder iets erna heeft geen zin.
+    // A trailing window step with nothing after it is useless.
     while stappen.last().is_some_and(|s| s.get("window").is_some()) {
         stappen.pop();
     }
     stappen
 }
 
-/// [V02] Foutje: de laatste stap weghalen (vensters tellen niet als stap).
+/// [V02] Mistake: remove the last step (window steps do not count).
 pub fn foutje() -> String {
     let mut o = OPNAME.lock().unwrap();
     let Some(o) = o.as_mut() else {
@@ -227,7 +227,7 @@ fn toets_tekst(vk: u32) -> Option<String> {
 }
 
 fn verwerk(k: Toets) {
-    // Alleen-modificatietoetsen niet als stap.
+    // Modifier-only keys are not a step.
     if matches!(k.vk, 0x10 | 0x11 | 0x12 | 0xA0..=0xA5 | 0x5B | 0x5C | 0x14 | 0x90 | 0x91) {
         return;
     }
@@ -235,14 +235,14 @@ fn verwerk(k: Toets) {
     if voor.0.is_null() || computer::is_eigen(voor) {
         return;
     }
-    // Onze eigen sneltoetsen (Ctrl+Alt+K, Ctrl+Alt+Backspace, Ctrl+Alt+Escape, Ctrl+Alt+P) horen er niet bij.
+    // Our own shortcuts (Ctrl+Alt+K, Ctrl+Alt+Backspace, Ctrl+Alt+Escape, Ctrl+Alt+P) do not belong here.
     if k.ctrl && k.alt && matches!(k.vk, 0x4B | 0x08 | 0x1B | 0x50) {
         return;
     }
     let ww = !k.ctrl && !k.alt && !k.win && wachtwoord_vak(voor);
     let mut g = OPNAME.lock().unwrap();
     let Some(o) = g.as_mut() else { return };
-    // Ander venster: een stap "wacht op dit venster".
+    // Different window: a step "wait for this window".
     if o.laatste_venster != k.voor {
         o.laatste_venster = k.voor;
         let st = json!({"window": {"program": computer::proces_naam(computer::proces_van(voor)), "title": computer::titel(voor)}});
@@ -252,7 +252,7 @@ fn verwerk(k: Toets) {
         o.stappen.push(st);
     }
     if ww {
-        // Nooit een wachtwoord onthouden: alleen een plek waar de gebruiker het zelf moet typen.
+        // Never remember a password: only a place where the user must type it themselves.
         if !o.wachtwoord || !o.stappen.last().is_some_and(|s| s.get("password").is_some()) {
             o.stappen.push(json!({"password": true}));
             o.wachtwoord = true;
@@ -263,7 +263,7 @@ fn verwerk(k: Toets) {
     }
     o.wachtwoord = false;
     let gewone_letter = !k.ctrl && !k.alt && !k.win;
-    // Control Z: de vorige stap was blijkbaar niet goed, dus die gaat eruit (en Ctrl+Z zelf ook).
+    // Control Z: the previous step was apparently wrong, so remove it (and Ctrl+Z itself too).
     if k.ctrl && !k.alt && !k.shift && k.vk == 0x5A {
         if let Some(i) = o.stappen.iter().rposition(|s| s.get("window").is_none()) {
             let weg = o.stappen.remove(i);
@@ -272,7 +272,7 @@ fn verwerk(k: Toets) {
         }
         return;
     }
-    // Backspace na getypte tekst: de letter weghalen.
+    // Backspace after typed text: remove the character.
     if gewone_letter && k.vk == 0x08 {
         if let Some(Value::String(s)) = o.stappen.last_mut().and_then(|s| s.get_mut("text")) {
             s.pop();
@@ -318,7 +318,7 @@ fn verwerk(k: Toets) {
     o.stappen.push(json!({"keys": keys}));
 }
 
-/// De letter die bij een toets hoort (met Shift en Caps Lock), zonder de toestand van het toetsenbord te veranderen.
+/// The character for a key (with Shift and Caps Lock), without changing the keyboard state.
 fn teken(k: &Toets, voor: HWND) -> Option<String> {
     unsafe {
         let mut staat = [0u8; 256];
@@ -364,7 +364,7 @@ pub fn beschrijf_stap(s: &Value) -> String {
     s.to_string()
 }
 
-// ---------------------------------------------------------------- [V03] bewaren
+// ---------------------------------------------------------------- [V03] saving
 
 fn pad() -> std::path::PathBuf {
     basis::eigen_map().join("voorgedaan.dat")
@@ -411,10 +411,10 @@ fn zoek(naam: &str) -> Option<Stuk> {
     l.iter().find(|s| s.naam.to_lowercase() == n).or_else(|| l.iter().find(|s| s.naam.to_lowercase().contains(&n))).cloned()
 }
 
-// ---------------------------------------------------------------- [V04] nadoen
+// ---------------------------------------------------------------- [V04] repeating
 
-/// Wachten tot het venster van de stap voorop staat (of het naar voren halen). Liefst dezelfde titel; na even wachten
-/// mag het ook een ander venster van hetzelfde programma zijn (bijvoorbeeld een andere bestandsnaam in de titel).
+/// Wait until the step's window is in front (or bring it forward). Prefer the same title; after a short wait
+/// another window of the same program is also fine (for example a different file name in the title).
 fn naar_venster(w: &Value) -> Result<(), String> {
     let prog = w.get("program").and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
     let titel = w.get("title").and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -447,7 +447,7 @@ pub fn nadoen(naam: &str, vervang: &serde_json::Map<String, Value>, stop: &dyn F
         let namen: Vec<String> = alle().into_iter().map(|s| s.naam).collect();
         return Err(format!("There is nothing shown under the name \"{}\". Known: {}", naam, if namen.is_empty() { "(none yet)".into() } else { namen.join(", ") }));
     };
-    basis::schrijf(&format!("Nadoen: {} ({} stappen)", stuk.naam, stuk.stappen.len()));
+    basis::schrijf(&format!("Repeating: {} ({} steps)", stuk.naam, stuk.stappen.len()));
     for (i, s) in stuk.stappen.iter().enumerate() {
         if stop() {
             return Err(format!("Stopped at step {} of {}.", i + 1, stuk.stappen.len()));
@@ -488,7 +488,7 @@ pub fn nadoen(naam: &str, vervang: &serde_json::Map<String, Value>, stop: &dyn F
     Ok(format!("Done: \"{}\", {} steps.", stuk.naam, stuk.stappen.len()))
 }
 
-// ---------------------------------------------------------------- [V05] acties voor Pally en MCP
+// ---------------------------------------------------------------- [V05] actions for Pally and MCP
 
 fn noodstop() -> bool {
     crate::mcp::noodstop_actief()

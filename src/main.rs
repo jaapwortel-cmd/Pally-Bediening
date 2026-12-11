@@ -1,18 +1,18 @@
-//! Pally Bediening: met Pally praten en je computer laten bedienen, ook vanuit WhatsApp en op het inlogscherm.
-//! Gemaakt door Jaap Wortel. Werkt met JAWS, NVDA en Verteller.
+//! Pally Bediening: talk with Pally and let Pally operate your computer, including from WhatsApp and on the sign-in screen.
+//! Made by Jaap Wortel. Works with JAWS, NVDA and Narrator.
 //!
-//! Opdrachtregel:
-//!   (niets)                  gewoon starten
-//!   --taak                   gestart door Taakplanner (met Windows, als beheerder): op de achtergrond
-//!   --herstart               na een andere lettergrootte, kleur of taal: wacht tot het oude venster weg is
-//!   --dienst                 (door Windows) de service voor het inlogscherm
-//!   --beveiligd              (door de service) het hulpje op het beveiligde bureaublad
-//!   --installeer-dienst      (als beheerder) de service installeren
-//!   --verwijder-dienst       (als beheerder) de service verwijderen
-//!   --maak-taak <gebruiker>  (als beheerder) de taak "starten met Windows als beheerder" maken
-//!   --verwijder-taak         (als beheerder) die taak weghalen
-//!   --zelftest <uitvoer>     proef voor de bouwronde; schrijft GESLAAGD of MISLUKT
-//!   --demo                   venster laten zien zonder Pally (voor schermafbeeldingen)
+//! Command line:
+//!   (nothing)                normal start
+//!   --taak                   started by Task Scheduler (with Windows, as administrator): in the background
+//!   --herstart               after a different font size, colour or language: wait until the old window is gone
+//!   --dienst                 (by Windows) the service for the sign-in screen
+//!   --beveiligd              (by the service) the helper on the secure desktop
+//!   --installeer-dienst      (as administrator) install the service
+//!   --verwijder-dienst       (as administrator) remove the service
+//!   --maak-taak <user>       (as administrator) create the "start with Windows as administrator" task
+//!   --verwijder-taak         (as administrator) remove that task
+//!   --zelftest <output>      build-pipeline self-test; writes GESLAAGD or MISLUKT
+//!   --demo                   show the window without Pally (for screenshots)
 
 #![windows_subsystem = "windows"]
 
@@ -45,7 +45,7 @@ fn main() {
         return;
     }
     if heeft("--mcp") {
-        // Voor Claude Desktop, Claude Code en andere AI-programma's: MCP via stdio.
+        // For Claude Desktop, Claude Code and other AI programs: MCP over stdio.
         com();
         basis::kies_taal();
         mcp::server();
@@ -57,7 +57,7 @@ fn main() {
         return;
     }
     if heeft("--verwijder-alles") {
-        // Bij het verwijderen van het programma: service en opstarttaak weg (één Windows-vraag, alleen als ze er zijn).
+        // When uninstalling the program: remove service and startup task (one Windows prompt, only if they exist).
         if dienst::geinstalleerd() || beheer::taak_bestaat() {
             if beheer::is_beheerder() {
                 let _ = dienst::verwijder();
@@ -93,29 +93,29 @@ fn main() {
     basis::kies_taal();
 
     if heeft("--herstart") {
-        // Wachten tot het oude venster weg is.
+        // Wait until the old window is gone.
         let begin = Instant::now();
         while venster_bestaat() && begin.elapsed() < Duration::from_secs(8) {
             std::thread::sleep(Duration::from_millis(200));
         }
     } else if venster::stuur_opdracht("", "toon") {
-        // Draait al: dat venster naar voren halen.
+        // Already running: bring that window to the front.
         return;
     }
-    // Zelf gestart, en er is een taak om als beheerder te starten: via de taak (zonder Windows-vraag).
+    // Started by the user, and there is a task to start as administrator: start via the task (no Windows prompt).
     if !heeft("--taak") && !heeft("--demo") && !beheer::is_beheerder() && beheer::taak_bestaat() && beheer::start_via_taak() {
         return;
     }
     basis::schrijf(&format!(
-        "{} {} gestart{}{}.",
+        "{} {} started{}{}.",
         basis::NAAM,
         basis::VERSIE,
-        if beheer::is_beheerder() { ", als beheerder" } else { "" },
-        if heeft("--taak") { ", met Windows" } else { "" }
+        if beheer::is_beheerder() { ", as administrator" } else { "" },
+        if heeft("--taak") { ", with Windows" } else { "" }
     ));
-    std::panic::set_hook(Box::new(|p| basis::fout("programmafout", p)));
+    std::panic::set_hook(Box::new(|p| basis::fout("program error", p)));
     hoofd::start(heeft("--taak"));
-    basis::schrijf("Afgesloten.");
+    basis::schrijf("Closed.");
 }
 
 fn com() {
@@ -128,7 +128,7 @@ fn venster_bestaat() -> bool {
     unsafe { !windows::Win32::UI::WindowsAndMessaging::FindWindowW(&windows::core::HSTRING::from(venster::KLASSE), None).map(|h| h.0.is_null()).unwrap_or(true) }
 }
 
-/// Proef voor de bouwronde: alles wat zonder Pally en zonder scherm te testen is.
+/// Build-pipeline self-test: everything that can be tested without Pally and without a screen.
 fn zelftest(uit: &str) -> bool {
     let map = std::env::temp_dir().join(format!("pally-bediening-zelftest-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&map);
@@ -142,56 +142,78 @@ fn zelftest(uit: &str) -> bool {
         }
     };
 
-    // Opdrachten lezen uit een antwoord van Pally
+    // Read commands from a Pally reply
     let r = gesprek::lees("Ik open Word.\n<computer>{\"action\": \"open_program\", \"name\": \"Word\"}</computer>\n<computer>{\"actie\":\"wait\",\"seconds\":2}</computer>");
-    check("antwoord lezen", r.opdrachten.len() == 2 && r.opdrachten.iter().all(|o| o.fout.is_none()) && r.tekst == "Ik open Word.", format!("{} opdrachten", r.opdrachten.len()));
+    check("read reply", r.opdrachten.len() == 2 && r.opdrachten.iter().all(|o| o.fout.is_none()) && r.tekst == "Ik open Word.", format!("{} commands", r.opdrachten.len()));
     let r = gesprek::lees("<computer>{\"action\": \"bestaat_niet\"}</computer>");
-    check("onbekende opdracht", r.opdrachten.len() == 1 && r.opdrachten[0].fout.is_some(), String::new());
+    check("unknown command", r.opdrachten.len() == 1 && r.opdrachten[0].fout.is_some(), String::new());
 
-    // WhatsApp: alleen bevestigde opdrachten
+    // WhatsApp: only confirmed commands
     basis::zet_aan("afstandbevestigen", true);
     let mut recent = vec![];
     let a = gesprek::afstand_lees("<task confirmed=\"yes\">open Word</task><task confirmed=\"no\">zet muziek aan</task><task>sluit alles</task>", &mut recent);
-    check("WhatsApp bevestigen", a.bevestigd == vec!["open Word".to_string()] && a.niet_bevestigd == vec!["sluit alles".to_string()], format!("{:?}", a));
+    check("WhatsApp confirm", a.bevestigd == vec!["open Word".to_string()] && a.niet_bevestigd == vec!["sluit alles".to_string()], format!("{:?}", a));
     let a = gesprek::afstand_lees("<task confirmed=\"yes\">open Word</task>", &mut recent);
-    check("WhatsApp niet twee keer", a.bevestigd.is_empty(), String::new());
+    check("WhatsApp not twice", a.bevestigd.is_empty(), String::new());
 
-    // Op het inlogscherm maar een paar opdrachten
+    // Safe remote mode: open yes, delete no
+    basis::zet("afstandtoestemming", "veilig");
+    let open = computer::zoek("open_program").expect("open_program");
+    let del = computer::zoek("delete").expect("delete");
+    let wait = computer::zoek("wait").expect("wait");
+    check("remote safe open", gesprek::mag_op_afstand(open), String::new());
+    check("remote safe wait", gesprek::mag_op_afstand(wait), String::new());
+    check("remote safe no delete", !gesprek::mag_op_afstand(del), String::new());
+    basis::zet("afstandtoestemming", "wijzigingen");
+    check("remote changes allow delete", gesprek::mag_op_afstand(del), String::new());
+    check("remote changes block power", !gesprek::mag_op_afstand(computer::zoek("power").expect("power")), String::new());
+
+    // File name patterns must not hang on many stars
+    check("pattern match", computer::past("brief.docx", "*.docx"), String::new());
+    check("pattern too many stars", !computer::past("bestand.txt", &"*".repeat(20)), String::new());
+
+    // On the sign-in screen only a few commands
     gesprek::INLOGSCHERM.store(true, std::sync::atomic::Ordering::SeqCst);
     let r = gesprek::lees("<computer>{\"action\": \"delete\", \"path\": \"C:\\\\x\"}</computer><computer>{\"action\": \"sign_in\"}</computer>");
-    check("inlogscherm beperkt", r.opdrachten.len() == 2 && r.opdrachten[0].fout.is_some() && r.opdrachten[1].fout.is_none(), String::new());
+    check("sign-in screen limited", r.opdrachten.len() == 2 && r.opdrachten[0].fout.is_some() && r.opdrachten[1].fout.is_none(), String::new());
     gesprek::INLOGSCHERM.store(false, std::sync::atomic::Ordering::SeqCst);
 
-    // Pally: het briefje weghalen
+    // Pally: strip the relay note
     let s = pally::zonder_briefje("Hallo Jaap.\n\nRelay note (not for display): iets\n");
-    check("relay note weg", s.trim() == "Hallo Jaap.", s);
+    check("relay note gone", s.trim() == "Hallo Jaap.", s);
 
-    // GoldWave-tijden
-    check("GoldWave-tijd", documenten::gw_tijd("83.5").map(|t| t == "0:01:23.500").unwrap_or(false), documenten::gw_tijd("83.5").unwrap_or_default());
+    // GoldWave times
+    check("GoldWave time", documenten::gw_tijd("83.5").map(|t| t == "0:01:23.500").unwrap_or(false), documenten::gw_tijd("83.5").unwrap_or_default());
 
-    // Een Word-, Excel- en PDF-bestand maken en weer lezen
+    // Create and read a Word, Excel and PDF file
     for soort in ["docx", "xlsx", "pdf", "txt", "rtf"] {
         let pad = map.join(format!("proef.{}", soort));
         let g = computer::Gegevens(serde_json::json!({"path": pad.display().to_string(), "title": "Proef", "text": "Hallo wereld\nTweede regel"}).as_object().unwrap().clone());
         let gemaakt = computer::zoek("create_document").map(|a| (a.doe)(&g));
         let gelezen = commander::lees_bestand(&pad.display().to_string(), 0, 100000);
         let ok = matches!(gemaakt, Some(Ok(_))) && gelezen.as_ref().map(|t| t.contains("Hallo wereld")).unwrap_or(false);
-        check(&format!("{} maken en lezen", soort), ok, format!("{:?} / {:?}", gemaakt.map(|r| r.map(|s| basis::kort(&s, 80))), gelezen.map(|s| basis::kort(&s, 80))));
+        check(&format!("{} create and read", soort), ok, format!("{:?} / {:?}", gemaakt.map(|r| r.map(|s| basis::kort(&s, 80))), gelezen.map(|s| basis::kort(&s, 80))));
     }
 
-    // De uitleg voor Pally
+    // The explanation for Pally
     let u = gesprek::uitleg(gesprek::Herkomst::OpAfstand);
-    check("uitleg voor Pally", u.contains("sign_in") && u.contains("goldwave") && u.contains("create_document"), format!("{} tekens", u.len()));
+    check("explanation for Pally", u.contains("sign_in") && u.contains("goldwave") && u.contains("create_document"), format!("{} characters", u.len()));
 
-    // Teksten in het programma
+    // Texts in the program
     for (naam, s) in [
-        ("Handleiding", include_str!("../Handleiding.txt")),
-        ("Manual", include_str!("../Manual-English.txt")),
-        ("Privacy", include_str!("../Privacyverklaring.txt")),
-        ("Privacy EN", include_str!("../Privacy-English.txt")),
+        ("Handleiding", include_str!("../Handleiding.md")),
+        ("Manual", include_str!("../Manual-English.md")),
+        ("Privacy", include_str!("../Privacyverklaring.md")),
+        ("Privacy EN", include_str!("../Privacy-English.md")),
     ] {
-        check(naam, s.len() > 500 && s.contains("Pally"), String::new());
+        check(naam, s.len() > 500 && s.contains("Pally") && s.contains('#'), String::new());
     }
+    check(
+        "markdown to plain text",
+        basis::md_naar_tekst("# Title\n\n> **Note:** hi\n\n## 1. Section\n\n- item").contains("Title")
+            && !basis::md_naar_tekst("# Title").contains('#'),
+        String::new(),
+    );
 
     verslag.push_str(if goed { "GESLAAGD\r\n" } else { "MISLUKT\r\n" });
     let _ = std::fs::write(uit, &verslag);

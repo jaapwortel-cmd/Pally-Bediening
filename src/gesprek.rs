@@ -1,12 +1,12 @@
-﻿//! Het gesprek met Pally.
-//! [G01] Pally kan zelf niet bij de computer: Pally kan alleen tekst terugsturen. Daarom:
-//!       1. Het programma stuurt je vraag naar Pally, met uitleg over alle opdrachten (Engels, dat begrijpt Pally het best).
-//!       2. Pally antwoordt met opdrachten in blokjes: <computer>{"action": "open_program", "name": "Word"}</computer>
-//!       3. Het programma voert ze uit (en vraagt jou eerst toestemming, als dat zo is ingesteld) en stuurt de
-//!          resultaten terug naar Pally.
-//!       4. Dat herhaalt zich tot Pally antwoordt zonder blokje: dat is het antwoord voor jou.
-//! [G02] Toestemming: hier aan de computer (instelling "toestemming") en op afstand via WhatsApp ("afstandtoestemming").
-//! [G03] Alles wat Pally doet, komt in het logboek (zonder wat er getypt wordt).
+﻿//! The conversation with Pally.
+//! [G01] Pally cannot reach the computer itself: Pally can only send text back. Therefore:
+//!       1. The program sends your question to Pally, with an explanation of all commands (English, which Pally understands best).
+//!       2. Pally replies with commands in blocks: <computer>{"action": "open_program", "name": "Word"}</computer>
+//!       3. The program runs them (and asks you for permission first, if that is set) and sends the
+//!          results back to Pally.
+//!       4. That repeats until Pally replies without a block: that is the answer for you.
+//! [G02] Permission: here at the computer (setting "toestemming") and from a distance via WhatsApp ("afstandtoestemming").
+//! [G03] Everything Pally does goes into the log (without what is typed).
 
 use crate::basis::{self, engels, kort, t};
 use crate::computer::{self, Actie, Gegevens, Risico};
@@ -45,7 +45,7 @@ pub struct Opdracht {
 }
 
 pub struct Reactie {
-    /// de tekst buiten de blokjes: voor jou
+    /// the text outside the blocks: for you
     pub tekst: String,
     pub opdrachten: Vec<Opdracht>,
 }
@@ -53,21 +53,21 @@ pub struct Reactie {
 pub struct Gesprek {
     pub pally: Arc<dyn Bron>,
     pub stop: Arc<AtomicBool>,
-    /// Laat iets zien in het gesprek.
+    /// Show something in the conversation.
     pub toon: Box<dyn Fn(Wie, &str) + Send + Sync>,
-    /// Een korte melding voor de schermlezer ("Pally is bezig").
+    /// A short announcement for the screen reader ("Pally is busy").
     pub melding: Box<dyn Fn(&str) + Send + Sync>,
-    /// Vraag jou om toestemming (blokkeert tot je kiest).
+    /// Ask you for permission (blocks until you choose).
     pub vraag: Box<dyn Fn(&Actie, &Gegevens, &str) -> Keuze + Send + Sync>,
 }
 
-// ---------------------------------------------------------------- [G01] de uitleg voor Pally
+// ---------------------------------------------------------------- [G01] the explanation for Pally
 
-/// [G04] Op het inlogscherm (het hulpje van de service): alleen deze opdrachten.
+/// [G04] On the sign-in screen (the service helper): only these commands.
 pub static INLOGSCHERM: AtomicBool = AtomicBool::new(false);
 pub const OP_INLOGSCHERM: &[&str] = &["read_window", "read_focus", "system_info", "wait", "press_keys", "type_text", "click", "sign_in", "power"];
 
-/// Mag deze opdracht nu? (op het inlogscherm maar een paar)
+/// Is this command allowed now? (on the sign-in screen only a few)
 pub fn beschikbaar(a: &Actie) -> bool {
     !INLOGSCHERM.load(Ordering::SeqCst) || OP_INLOGSCHERM.contains(&a.naam)
 }
@@ -99,6 +99,7 @@ pub fn uitleg(herkomst: Herkomst) -> String {
         s.push_str(match basis::lees("afstandtoestemming", "wijzigingen").as_str() {
             "alles" => "All commands are allowed.\n",
             "lezen" => "Only commands that look (no changes) are allowed from a distance.\n",
+            "veilig" | "safe" => "Only looking, opening programs/files/websites, focusing windows, Explorer, volume, media and say are allowed from a distance. No typing, clicking, writing, deleting or dangerous commands.\n",
             _ => "Commands run_command, power, start_process, interact_with_process and kill_process are not allowed from a distance.\n",
         });
         s.push_str("- When you are finished, the program sends you the result, so you can tell the user in WhatsApp.\n");
@@ -113,7 +114,7 @@ pub fn uitleg(herkomst: Herkomst) -> String {
     s
 }
 
-// ---------------------------------------------------------------- [G01] het antwoord van Pally lezen
+// ---------------------------------------------------------------- [G01] reading Pally's reply
 
 fn html_terug(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
@@ -171,9 +172,9 @@ pub fn lees(antwoord: &str) -> Reactie {
     Reactie { tekst: schoon.trim().to_string(), opdrachten }
 }
 
-// ---------------------------------------------------------------- [G02] toestemming
+// ---------------------------------------------------------------- [G02] permission
 
-/// Moet het programma jou eerst vragen? (alleen hier aan de computer)
+/// Should the program ask you first? (only here at the computer)
 pub fn moet_vragen(r: Risico) -> bool {
     match basis::lees("toestemming", "wijzigingen").as_str() {
         "altijd" => true,
@@ -183,12 +184,25 @@ pub fn moet_vragen(r: Risico) -> bool {
     }
 }
 
-/// Mag dit op afstand (via WhatsApp)?
-pub fn mag_op_afstand(r: Risico) -> bool {
+/// Actions allowed in the "safe" remote mode (plus every Lezen action).
+const VEILIG_AFSTAND: &[&str] = &[
+    "open_program",
+    "open_file",
+    "open_website",
+    "focus_window",
+    "show_in_explorer",
+    "say",
+    "media",
+    "volume",
+];
+
+/// Is this command allowed from a distance (via WhatsApp)?
+pub fn mag_op_afstand(a: &Actie) -> bool {
     match basis::lees("afstandtoestemming", "wijzigingen").as_str() {
         "alles" => true,
-        "lezen" => r == Risico::Lezen,
-        _ => r != Risico::Gevaarlijk,
+        "lezen" => a.risico == Risico::Lezen,
+        "veilig" | "safe" => a.risico == Risico::Lezen || VEILIG_AFSTAND.iter().any(|n| a.naam.eq_ignore_ascii_case(n)),
+        _ => a.risico != Risico::Gevaarlijk,
     }
 }
 
@@ -202,7 +216,7 @@ impl Gesprek {
         self.pally.stuur(bericht, &self.stop, &|t| melding(t))
     }
 
-    /// Een vraag van jou helemaal afhandelen. Geeft het laatste antwoord van Pally (None bij stoppen) en wat er gedaan is.
+    /// Handle one of your questions completely. Returns Pally's last reply (None if stopped) and what was done.
     pub fn vraag(&self, vraag: &str, herkomst: Herkomst) -> (Result<Option<String>, String>, Vec<String>) {
         self.stop.store(false, Ordering::SeqCst);
         let mut gedaan = vec![];
@@ -214,18 +228,18 @@ impl Gesprek {
         let mut ja_voor_alles = false;
         let max_rondes = basis::getal("maxrondes", 25).clamp(1, 100);
         let besturen = basis::aan("besturen", true);
-        basis::schrijf(&format!("{}{}", if herkomst == Herkomst::OpAfstand { "Vraag via WhatsApp: " } else { "Vraag: " }, vraag));
+        basis::schrijf(&format!("{}{}", if herkomst == Herkomst::OpAfstand { "Question via WhatsApp: " } else { "Question: " }, vraag));
         let mut bericht = if besturen { format!("{}\nTHE USER'S REQUEST:\n{}", uitleg(herkomst), vraag) } else { vraag.to_string() };
         let mut ronde = 1;
         let mut aangespoord = 0;
         loop {
             (self.melding)(&if ronde == 1 { t("Ik vraag het aan Pally.", "I'm asking Pally.") } else { t("Pally denkt na.", "Pally is thinking.") });
             let Some(antwoord) = self.stuur(&bericht)? else {
-                basis::schrijf("Gestopt.");
+                basis::schrijf("Stopped.");
                 return Ok(None);
             };
             if self.gestopt() {
-                basis::schrijf("Gestopt.");
+                basis::schrijf("Stopped.");
                 return Ok(None);
             }
             let r = if besturen { lees(&antwoord) } else { Reactie { tekst: antwoord, opdrachten: vec![] } };
@@ -235,11 +249,11 @@ impl Gesprek {
                 laatste = r.tekst.clone();
             }
             if r.opdrachten.is_empty() {
-                // [G05] Pally sluit een beurt soms stil af ("ended_quietly", 11 dec 2026), en zegt het de gebruiker dan
-                // alleen in WhatsApp. Dan tot 3 keer vragen om de opdrachten aan het programma terug te geven.
+                // [G05] Pally sometimes ends a turn quietly ("ended_quietly", 11 Dec 2026), and then only tells
+                // the user in WhatsApp. Ask up to 3 times to give the commands back to the program.
                 if r.tekst.is_empty() && besturen && aangespoord < 3 {
                     aangespoord += 1;
-                    basis::schrijf(&format!("Pally bleef stil; ik vraag Pally opnieuw om de opdrachten ({} van 3).", aangespoord));
+                    basis::schrijf(&format!("Pally stayed silent; asking Pally again for the commands ({} of 3).", aangespoord));
                     bericht = "[Pally Bediening] You ended your turn without a reply to me. I am the program on the user's computer and I can only do \
 something when you reply to ME here. Telling the user in WhatsApp is not enough. Please reply now with the <computer> commands for the user's request above \
 (see my earlier message with HOW, RULES and COMMANDS). If there is really nothing to do, reply with a short text for the user."
@@ -251,8 +265,8 @@ something when you reply to ME here. Telling the user in WhatsApp is not enough.
                     laatste = t("Pally gaf een leeg antwoord.", "Pally gave an empty answer.");
                     (self.toon)(Wie::Pally, &laatste);
                     if besturen && ronde > 1 {
-                        // Midden in een opdracht stil: eerlijk melden dat het niet af is (niet doen alsof het lukte).
-                        basis::schrijf("Pally bleef stil voordat de opdracht af was.");
+                        // Silent mid-task: report honestly that it is not finished (do not pretend it succeeded).
+                        basis::schrijf("Pally stayed silent before the task was finished.");
                         return Err(t("Pally gaf geen antwoord meer voordat de opdracht af was. De opdracht is NIET helemaal gedaan: alleen de stappen in de lijst zijn gedaan, en stappen met ERROR zijn mislukt.", "Pally stopped replying before the task was finished. The task is NOT complete: only the steps in the list were done, and steps marked ERROR did not work."));
                     }
                 }
@@ -260,7 +274,7 @@ something when you reply to ME here. Telling the user in WhatsApp is not enough.
                 return Ok(Some(laatste));
             }
 
-            // De opdrachten uitvoeren
+            // Run the commands
             let mut resultaten = String::from("[Pally Bediening] Results:\n");
             let mut gestopt = false;
             for (nr, o) in r.opdrachten.iter().enumerate() {
@@ -274,7 +288,7 @@ something when you reply to ME here. Telling the user in WhatsApp is not enough.
                     let mut mag = true;
                     let mut uitkomst = String::new();
                     if herkomst == Herkomst::OpAfstand {
-                        if !mag_op_afstand(actie.risico) {
+                        if !mag_op_afstand(actie) {
                             mag = false;
                             uitkomst = "REFUSED: this command is not allowed from a distance (setting on the computer).".into();
                             (self.toon)(Wie::Computer, &(t("Niet gedaan (niet toegestaan op afstand): ", "Not done (not allowed from a distance): ") + &wat));
@@ -300,32 +314,40 @@ something when you reply to ME here. Telling the user in WhatsApp is not enough.
                         (self.toon)(Wie::Computer, &wat);
                         let doe = actie.doe;
                         let g = o.gegevens.clone();
-                        // Een opdracht die vastloopt of crasht mag het programma niet meenemen.
+                        // A command that hangs or crashes must not take the program down with it.
                         uitkomst = match std::panic::catch_unwind(move || doe(&g)) {
                             Ok(Ok(s)) => format!("OK: {}", s),
                             Ok(Err(e)) => format!("ERROR: {}", e),
                             Err(_) => {
-                                basis::fout(actie.naam, "programmafout (panic)");
+                                basis::fout(actie.naam, "program error (panic)");
                                 "ERROR: the program had an internal error with this command.".into()
                             }
                         };
                         gedaan.push(if uitkomst.starts_with("ERROR") { format!("{} -> {}", wat, kort(&uitkomst, 150)) } else { wat.clone() });
-                        // Wat er getypt wordt, komt niet in het logboek (afspraak).
-                        let log_uitkomst = if matches!(actie.naam, "type_text" | "set_field" | "write_clipboard" | "read_clipboard") { kort(&uitkomst, 60) } else { kort(&uitkomst, 300) };
-                        let log_wat = if matches!(actie.naam, "type_text" | "set_field" | "write_clipboard") { actie.naam.to_string() } else { wat.clone() };
-                        basis::schrijf(&format!("Gedaan: {}\n{}", log_wat, log_uitkomst));
+                        // Typed text and clipboard contents must not go into the log (agreement).
+                        let log_wat = if matches!(actie.naam, "type_text" | "set_field" | "write_clipboard" | "read_clipboard") {
+                            actie.naam.to_string()
+                        } else {
+                            wat.clone()
+                        };
+                        let log_uitkomst = if matches!(actie.naam, "type_text" | "set_field" | "write_clipboard" | "read_clipboard") {
+                            if uitkomst.starts_with("OK") { "OK (content not logged)".into() } else { kort(&uitkomst, 60) }
+                        } else {
+                            kort(&uitkomst, 300)
+                        };
+                        basis::schrijf(&format!("Done: {}\n{}", log_wat, log_uitkomst));
                     } else if self.gestopt() && uitkomst.is_empty() {
                         uitkomst = "Not done (the user stopped).".into();
                     }
                     if uitkomst.starts_with("REFUSED") {
-                        basis::schrijf(&format!("Niet gedaan: {} ({})", wat, uitkomst));
+                        basis::schrijf(&format!("Not done: {} ({})", wat, uitkomst));
                     }
                     uitkomst
                 };
                 resultaten.push_str(&format!("{}. {}\n   {}\n", nr + 1, kort(&o.json, 200), uitkomst));
             }
             if self.gestopt() {
-                basis::schrijf("Gestopt door de gebruiker.");
+                basis::schrijf("Stopped by the user.");
                 return Ok(None);
             }
             if ronde >= max_rondes {
@@ -336,7 +358,7 @@ something when you reply to ME here. Telling the user in WhatsApp is not enough.
                     l = format!("{}{}{}", t("Pally is gestopt na ", "Pally stopped after "), max_rondes, t(" stappen.", " steps."));
                 }
                 (self.toon)(Wie::Pally, &l);
-                basis::schrijf(&format!("Pally (na de grens): {}", l));
+                basis::schrijf(&format!("Pally (after the limit): {}", l));
                 return Ok(Some(l));
             }
             resultaten.push_str("\nGive the next <computer> commands, or answer the user without a block when the task is done.");
@@ -346,24 +368,24 @@ something when you reply to ME here. Telling the user in WhatsApp is not enough.
     }
 }
 
-// ---------------------------------------------------------------- [A01] op afstand, via WhatsApp
-// Pally kan zelf geen programma op je computer bereiken: Pally stuurt nooit als eerste een bericht, en je kunt in Pally
-// geen eigen programma koppelen. Daarom (Jaaps keuze, 7 dec 2026, zonder mail): het programma vraagt Pally regelmatig
-// (standaard elke minuut) via de koppeling of je in WhatsApp iets voor je computer hebt gevraagd.
-// Niet getest met de echte Pally: of Pally in de koppeling ziet wat je in WhatsApp zei, moet Jaap proberen.
+// ---------------------------------------------------------------- [A01] from a distance, via WhatsApp
+// Pally cannot reach a program on your computer by itself: Pally never sends a message first, and you cannot
+// link your own program in Pally. Therefore (Jaap's choice, 7 Dec 2026, without email): the program asks Pally regularly
+// (by default every minute) through the link whether you asked for something for your computer in WhatsApp.
+// Not tested with real Pally: whether Pally sees in the link what you said in WhatsApp is for Jaap to try.
 
 pub fn afstand_aan() -> bool {
     basis::aan("afstand", false)
 }
 
-/// Hoe vaak kijken, in seconden (30 tot 600).
+/// How often to check, in seconds (30 to 600).
 pub fn afstand_interval() -> u64 {
     basis::getal("afstandinterval", 60).clamp(30, 600) as u64
 }
 
-/// [A02] Bevestigen (Jaaps wens, 7 dec 2026): een opdracht via WhatsApp wordt pas uitgevoerd als jij hem in WhatsApp
-/// met "ja" hebt bevestigd (getypt of ingesproken). Pally herhaalt eerst wat Pally begrepen heeft. Het programma
-/// controleert dat: een opdracht zonder confirmed="yes" doet het niet; dan vraagt het Pally om eerst te vragen.
+/// [A02] Confirm (Jaap's wish, 7 Dec 2026): a command via WhatsApp is only run after you confirmed it in WhatsApp
+/// with "yes" (typed or spoken). Pally first repeats what Pally understood. The program
+/// checks that: a command without confirmed="yes" is not done; then it asks Pally to ask first.
 pub fn afstand_bevestigen() -> bool {
     basis::aan("afstandbevestigen", true)
 }
@@ -392,14 +414,14 @@ Do not send the user a message about this check itself. Only give a confirmed re
     )
 }
 
-/// Wat er uit het antwoord van Pally komt: bevestigde opdrachten (uitvoeren) en opdrachten die nog niet bevestigd zijn.
+/// What comes out of Pally's reply: confirmed commands (run them) and commands that are not confirmed yet.
 #[derive(Default, Debug)]
 pub struct AfstandOpdrachten {
     pub bevestigd: Vec<String>,
     pub niet_bevestigd: Vec<String>,
 }
 
-/// De opdrachten uit het antwoord van Pally. Niet twee keer hetzelfde binnen een kwartier.
+/// The commands from Pally's reply. Not the same one twice within a quarter of an hour.
 pub fn afstand_lees(antwoord: &str, recent: &mut Vec<(String, std::time::Instant)>) -> AfstandOpdrachten {
     static TAAK: OnceLock<regex::Regex> = OnceLock::new();
     let re = TAAK.get_or_init(|| regex::Regex::new(r#"(?is)<task([^>]*)>(.*?)</task>"#).unwrap());
@@ -414,7 +436,7 @@ pub fn afstand_lees(antwoord: &str, recent: &mut Vec<(String, std::time::Instant
         let attr = m[1].to_lowercase().replace('\'', "\"");
         let ja = attr.contains("confirmed=\"yes\"") || attr.contains("confirmed=\"true\"") || attr.contains("confirmed=\"ja\"");
         if afstand_bevestigen() && !ja {
-            // confirmed="no": Pally vraagt het nog; dan rustig wachten. Zonder confirmed: Pally vragen om eerst te vragen.
+            // confirmed="no": Pally is still asking; wait calmly. Without confirmed: ask Pally to ask first.
             if !attr.contains("confirmed") {
                 uit.niet_bevestigd.push(tt);
             }
@@ -430,7 +452,7 @@ pub fn afstand_lees(antwoord: &str, recent: &mut Vec<(String, std::time::Instant
     uit
 }
 
-/// Pally vragen om eerst bevestiging te vragen (als een opdracht zonder "ja" kwam).
+/// Ask Pally to ask for confirmation first (when a command without "yes" arrived).
 pub fn afstand_eerst_bevestigen(opdrachten: &[String]) -> String {
     let mut s = String::from("[Pally Bediening] I did NOT do these requests yet, because the user has not confirmed them:\n");
     for o in opdrachten {
@@ -441,7 +463,7 @@ When they say yes, give the request again with <task confirmed=\"yes\">...</task
     s
 }
 
-/// Na het uitvoeren: Pally vertellen hoe het ging.
+/// After running: tell Pally how it went.
 pub fn afstand_klaar(opdracht: &str, uitkomst: &Result<Option<String>, String>, gedaan: &[String]) -> String {
     let mut s = match uitkomst {
         Ok(Some(a)) if !a.is_empty() => format!("[Pally Bediening] The request \"{}\" is finished on the computer.\nResult: {}\n", opdracht, a),
@@ -457,7 +479,7 @@ pub fn afstand_klaar(opdracht: &str, uitkomst: &Result<Option<String>, String>, 
             s.push_str(&format!("- {}\n", g));
         }
     }
-    // [A03] Jaap (11 dec 2026): de uitkomst kwam niet terug in WhatsApp. Daarom duidelijk vragen om het bericht te sturen.
+    // [A03] Jaap (11 Dec 2026): the result did not come back in WhatsApp. Therefore clearly ask to send the message.
     s.push_str(&format!(
         "IMPORTANT: the user is waiting in their WhatsApp chat with you and does not see this message. \
 Send the user a message in that chat NOW with this result, in short plain {} (what was done, and where a file is saved). \
@@ -467,7 +489,7 @@ Do not only reply to me. After you have sent it, reply to me with: SENT.",
     s
 }
 
-/// De tekst die je één keer in WhatsApp aan Pally stuurt.
+/// The text you send once to Pally in WhatsApp.
 pub fn bericht_voor_pally() -> String {
     t(
         "Onthoud dit voor altijd. Op mijn computer draait het programma Pally Bediening. Dat vraagt je elke minuut of ik iets op mijn computer wil. \

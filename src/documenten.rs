@@ -1,16 +1,16 @@
-﻿//! Documenten, Office en GoldWave (Jaaps wens, 7 dec 2026).
-//! [W01] create_document: zelf een bestand maken, zonder dat er een programma voor nodig is:
-//!       tekst (.txt, .md, .csv, .html), Word (.docx), Excel (.xlsx), PDF (.pdf) en RTF (.rtf).
-//!       Waar je maar wilt: Documenten, Bureaublad, een externe schijf, Dropbox, pCloud, OneDrive, ...
-//! [W02] word en excel: het echte Word of Excel bedienen (via COM, met een vast PowerShell-script; de tekst en het
-//!       pad gaan via omgevingsvariabelen, dus nooit als code): nieuw, openen, tekst schrijven, lezen, opslaan als
+﻿//! Documents, Office and GoldWave (Jaap's wish, 7 Dec 2026).
+//! [W01] create_document: create a file yourself, without needing a program for it:
+//!       text (.txt, .md, .csv, .html), Word (.docx), Excel (.xlsx), PDF (.pdf) and RTF (.rtf).
+//!       Wherever you want: Documents, Desktop, an external drive, Dropbox, pCloud, OneDrive, ...
+//! [W02] word and excel: control real Word or Excel (via COM, with a fixed PowerShell script; the text and the
+//!       path go through environment variables, so never as code): new, open, write text, read, save as
 //!       .docx, .pdf, .txt, ...
-//! [W03] goldwave: GoldWave bedienen met de sneltoetsen uit de handleiding van GoldWave (goldwave.com/help/desktop,
-//!       gelezen op 7 dec 2026): Ctrl+N nieuw, Ctrl+O openen, Ctrl+F9 opnemen, Ctrl+F8 stoppen met opnemen,
-//!       Ctrl+F7 pauze bij opnemen, Shift+E selectie instellen (tijd als 1:23:45.678), Ctrl+C kopiëren,
-//!       Ctrl+P plakken in een nieuw bestand, Ctrl+S opslaan, Edit > Copy To = selectie opslaan als bestand.
-//!       De toetsen staan in goldwave.txt in de map van het programma (%APPDATA%\Pally Bediening); Jaap kan ze aanpassen
-//!       (net als in GoldWave zelf, Options | Keyboard). Alle effecten: via het menu (opdracht "menu").
+//! [W03] goldwave: control GoldWave with the shortcuts from the GoldWave manual (goldwave.com/help/desktop,
+//!       read on 7 Dec 2026): Ctrl+N new, Ctrl+O open, Ctrl+F9 record, Ctrl+F8 stop recording,
+//!       Ctrl+F7 pause while recording, Shift+E set selection (time as 1:23:45.678), Ctrl+C copy,
+//!       Ctrl+P paste into a new file, Ctrl+S save, Edit > Copy To = save selection as a file.
+//!       The keys are in goldwave.txt in the program folder (%APPDATA%\Pally Bediening); Jaap can change them
+//!       (just like in GoldWave itself, Options | Keyboard). All effects: through the menu ("menu" action).
 
 use crate::basis::{self, kort, t};
 use crate::computer::{self, Actie, Gegevens, Risico, Uitkomst};
@@ -29,7 +29,7 @@ pub fn voeg(l: &mut Vec<Actie>) {
     l.push(Actie { naam: "goldwave", uitleg: GOLDWAVE_UITLEG, risico: Wijzigen, beschrijf: goldwave_tekst, doe: goldwave });
 }
 
-// ---------------------------------------------------------------- [W01] zelf documenten maken
+// ---------------------------------------------------------------- [W01] create documents yourself
 
 fn xml(s: &str) -> String {
     s.chars()
@@ -41,7 +41,7 @@ fn xml(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Regels: (niveau, tekst). Niveau 0 = gewoon, 1 = "# ", 2 = "## ", 9 = titel.
+/// Lines: (level, text). Level 0 = plain, 1 = "# ", 2 = "## ", 9 = title.
 fn regels(titel: &str, tekst: &str) -> Vec<(u8, String)> {
     let mut uit = vec![];
     if !titel.trim().is_empty() {
@@ -277,7 +277,7 @@ fn rtf(r: &[(u8, String)]) -> String {
     s
 }
 
-/// Een teken naar Windows-1252 (de standaardletters van PDF). Onbekend = ?
+/// Map a character to Windows-1252 (the standard PDF letters). Unknown = ?
 fn cp1252(c: char) -> u8 {
     let u = c as u32;
     if u < 0x80 || (0xA0..=0xFF).contains(&u) {
@@ -308,9 +308,9 @@ fn cp1252(c: char) -> u8 {
     }
 }
 
-/// Een eenvoudige PDF (A4, Helvetica), met koppen en automatisch afbreken van regels.
+/// A simple PDF (A4, Helvetica), with headings and automatic line wrapping.
 fn pdf(r: &[(u8, String)]) -> Vec<u8> {
-    // Breedte per teken (Helvetica, ongeveer): smal, gewoon, breed.
+    // Width per character (Helvetica, approx.): narrow, normal, wide.
     fn breedte(c: char, grootte: f32) -> f32 {
         let w = match c {
             'i' | 'j' | 'l' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' | ' ' => 0.28,
@@ -338,7 +338,7 @@ fn pdf(r: &[(u8, String)]) -> Vec<u8> {
         };
         let regel_h = grootte * 1.35;
         y -= voor;
-        // Afbreken op woorden
+        // Wrap on words
         let mut stukken: Vec<String> = vec![];
         let mut rij = String::new();
         let mut w = 0.0;
@@ -381,7 +381,7 @@ fn pdf(r: &[(u8, String)]) -> Vec<u8> {
         }
     }
     paginas.push(huidig);
-    // De objecten
+    // The objects
     let mut obj: Vec<String> = vec![];
     obj.push("<< /Type /Catalog /Pages 2 0 R >>".into()); // 1
     let n = paginas.len();
@@ -398,7 +398,7 @@ fn pdf(r: &[(u8, String)]) -> Vec<u8> {
     for (i, o) in obj.iter().enumerate() {
         plekken.push(uit.len());
         uit.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
-        // Alles binnen de stroom is al 7-bits ASCII (met \ooo voor andere tekens).
+        // Everything inside the stream is already 7-bit ASCII (with \ooo for other characters).
         uit.extend_from_slice(o.as_bytes());
         uit.extend_from_slice(b"\nendobj\n");
     }
@@ -411,7 +411,7 @@ fn pdf(r: &[(u8, String)]) -> Vec<u8> {
     uit
 }
 
-// ---------------------------------------------------------------- [W02] Word en Excel
+// ---------------------------------------------------------------- [W02] Word and Excel
 
 fn office_tekst(prog: &str, g: &Gegevens) -> String {
     let doe = g.s("do").to_lowercase();
@@ -503,7 +503,7 @@ fn office(prog: &str, g: &Gegevens) -> Uitkomst {
     let blad = g.s("sheet");
     let script = if prog == "Word" { PS_WORD } else { PS_EXCEL };
     let r = computer::powershell(script, &[("PB_DOE", doe.as_str()), ("PB_PAD", pad.as_str()), ("PB_TEKST", tekst.as_str()), ("PB_JSON", cellen.as_str()), ("PB_BLAD", blad.as_str())], 120)?;
-    // De uitvoer begint met "Exit code N."; een fout van PowerShell staat onder "Errors:".
+    // Output starts with "Exit code N."; a PowerShell error is under "Errors:".
     let (kop, rest) = r.split_once('\n').unwrap_or((&r, ""));
     if kop.trim() != "Exit code 0." {
         if r.contains("80040154") || r.contains("Retrieving the COM class factory") {
@@ -573,7 +573,7 @@ fn goldwave_tekst(g: &Gegevens) -> String {
     format!("GoldWave: {}", wat)
 }
 
-/// De toetsen voor GoldWave: standaard uit de handleiding, aan te passen in goldwave.txt.
+/// Keys for GoldWave: defaults from the manual, adjustable in goldwave.txt.
 fn goldwave_toetsen() -> std::collections::BTreeMap<String, String> {
     let standaard = [
         ("new", "ctrl+n"),
@@ -643,7 +643,7 @@ fn goldwave_toetsen() -> std::collections::BTreeMap<String, String> {
     m
 }
 
-/// Seconden of een tijd (1:23.250, 0:01:23.250) naar GoldWave-tijd h:mm:ss.ttt.
+/// Seconds or a time (1:23.250, 0:01:23.250) to GoldWave time h:mm:ss.ttt.
 pub fn gw_tijd(s: &str) -> Result<String, String> {
     let s = s.trim().replace(',', ".");
     if s.is_empty() {
@@ -680,7 +680,7 @@ fn goldwave_exe() -> Result<std::path::PathBuf, String> {
     computer::vind_exe("GoldWave").ok_or_else(|| "GoldWave was not found on this computer. Use list_programs to check the name.".to_string())
 }
 
-/// Het venster dat nu voorop staat (een dialoogvenster van GoldWave, zoals Set Selection of Save As).
+/// The window that is currently in front (a GoldWave dialog, such as Set Selection or Save As).
 fn voorop() -> windows::Win32::Foundation::HWND {
     unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }
 }
@@ -706,7 +706,7 @@ fn voer_uit(h: windows::Win32::Foundation::HWND, wat: &str) -> Result<(), String
     computer::druk(wat)
 }
 
-/// Een bestandsnaam invullen in het Opslaan-venster en op Enter drukken.
+/// Fill in a file name in the Save As window and press Enter.
 fn vul_bestandsnaam(dialoog: windows::Win32::Foundation::HWND, pad: &Path) -> Result<String, String> {
     if let Some(m) = pad.parent() {
         std::fs::create_dir_all(m).map_err(|e| e.to_string())?;
@@ -728,7 +728,7 @@ fn vul_bestandsnaam(dialoog: windows::Win32::Foundation::HWND, pad: &Path) -> Re
 
 const GELUID_EXT: &[&str] = &["wav", "mp3", "flac", "ogg", "opus", "m4a", "aac", "aif", "aiff", "wma", "mp2", "au", "snd", "w64"];
 
-/// De naam van het geluid uit de titel van GoldWave ("GoldWave - [naam.wav]" of "naam.wav - GoldWave").
+/// The sound name from the GoldWave title ("GoldWave - [name.wav]" or "name.wav - GoldWave").
 fn gw_naam(titel: &str) -> String {
     if let (Some(a), Some(b)) = (titel.find('['), titel.rfind(']')) {
         if b > a {
@@ -738,14 +738,14 @@ fn gw_naam(titel: &str) -> String {
     titel.split(" - ").map(|d| d.trim()).find(|d| !d.to_lowercase().starts_with("goldwave") && !d.is_empty()).unwrap_or("").to_string()
 }
 
-/// Volgorde op het eerste getal in de naam (01, 2, 10 ...), daarna op naam.
+/// Sort by the first number in the name (01, 2, 10 ...), then by name.
 fn reeks_sleutel(naam: &str) -> (u64, String) {
     let bestand = naam.rsplit(['\\', '/']).next().unwrap_or(naam).to_lowercase();
     let cijfers: String = bestand.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
     (cijfers.parse().unwrap_or(u64::MAX), bestand)
 }
 
-/// Wachten tot GoldWave klaar is (geen voortgangsvenster meer voorop).
+/// Wait until GoldWave is done (no progress window in front anymore).
 fn gw_rustig(h: windows::Win32::Foundation::HWND, seconden: u64) {
     std::thread::sleep(Duration::from_millis(500));
     for _ in 0..seconden * 4 {
@@ -756,7 +756,7 @@ fn gw_rustig(h: windows::Win32::Foundation::HWND, seconden: u64) {
     }
 }
 
-/// Naar een geluidsvenster in GoldWave gaan via het menu Window.
+/// Go to a sound window in GoldWave via the Window menu.
 fn gw_naar(h: windows::Win32::Foundation::HWND, toetsen: &std::collections::BTreeMap<String, String>, naam: &str) -> Result<(), String> {
     if gw_naam(&computer::titel(h)).eq_ignore_ascii_case(naam) {
         return Ok(());
@@ -767,15 +767,15 @@ fn gw_naar(h: windows::Win32::Foundation::HWND, toetsen: &std::collections::BTre
     Ok(())
 }
 
-/// Een hele genummerde reeks in één keer inmixen (Jaap, 7 dec 2026): eerst precies achter elkaar plakken
-/// (Ctrl+E, sample-precies, geen gat en geen overlap), dan het geheel mixen op de eindmarkering van het grote bestand.
+/// Mix in a whole numbered series at once (Jaap, 7 Dec 2026): first paste them exactly back to back
+/// (Ctrl+E, sample-exact, no gap and no overlap), then mix the whole onto the end marker of the big file.
 fn gw_reeks(g: &Gegevens, h: windows::Win32::Foundation::HWND, toetsen: &std::collections::BTreeMap<String, String>) -> Uitkomst {
     let toets = |naam: &str| toetsen.get(naam).cloned().unwrap_or_default();
     let doel = if g.s("target").is_empty() { gw_naam(&computer::titel(h)) } else { g.s("target") };
     if doel.is_empty() {
         return Err("Could not tell which sound is the big file. Give \"target\" (its name as in the GoldWave Window menu).".into());
     }
-    // De bestanden: uit een map, een lijst, of de vensters die al open zijn.
+    // The files: from a folder, a list, or the windows that are already open.
     let mut paden: Vec<PathBuf> = vec![];
     if !g.s("folder").is_empty() {
         let map = computer::pad(&g.s("folder"))?;
@@ -801,7 +801,7 @@ fn gw_reeks(g: &Gegevens, h: windows::Win32::Foundation::HWND, toetsen: &std::co
             .map(|r| r.replace('&', "").trim().to_string())
             .filter(|r| GELUID_EXT.iter().any(|e| r.to_lowercase().ends_with(&format!(".{}", e))))
             .collect();
-        // Nummers die Windows zelf voor de vensters zet (1, 2, 3 ...) weghalen.
+        // Remove numbers that Windows itself puts on the windows (1, 2, 3 ...).
         let met_nummer = open.iter().enumerate().all(|(i, r)| r.starts_with(&format!("{} ", i + 1)));
         if met_nummer {
             open = open.iter().enumerate().map(|(i, r)| r[format!("{} ", i + 1).len()..].to_string()).collect();
@@ -816,9 +816,9 @@ fn gw_reeks(g: &Gegevens, h: windows::Win32::Foundation::HWND, toetsen: &std::co
     }
     let aantal = paden.len().max(namen.len());
     let lijst: Vec<String> = if paden.is_empty() { namen.clone() } else { paden.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().to_string()).collect() };
-    crate::basis::schrijf(&format!("GoldWave reeks: {} bestanden in {}", aantal, doel));
+    crate::basis::schrijf(&format!("GoldWave series: {} files into {}", aantal, doel));
     let exe = goldwave_exe();
-    // Eén bestand voorop zetten en helemaal kopiëren.
+    // Bring one file to the front and copy it entirely.
     let kopieer = |i: usize| -> Result<(), String> {
         if let Some(p) = paden.get(i) {
             let e = exe.clone()?;
@@ -840,7 +840,7 @@ fn gw_reeks(g: &Gegevens, h: windows::Win32::Foundation::HWND, toetsen: &std::co
             gw_rustig(h, 10);
         }
     };
-    // 1. Het eerste bestand in een nieuw venster: daar komt de hele reeks.
+    // 1. The first file in a new window: that is where the whole series goes.
     kopieer(0)?;
     voer_uit(h, &toets("paste_new"))?;
     gw_rustig(h, 120);
@@ -849,7 +849,7 @@ fn gw_reeks(g: &Gegevens, h: windows::Win32::Foundation::HWND, toetsen: &std::co
         return Err("Could not find the new GoldWave window for the series. Nothing was mixed into the big file. Use read_window.".into());
     }
     sluit(0);
-    // 2. De rest precies achter elkaar (Paste At End).
+    // 2. The rest exactly back to back (Paste At End).
     for i in 1..aantal {
         kopieer(i)?;
         sluit(i);
@@ -857,7 +857,7 @@ fn gw_reeks(g: &Gegevens, h: windows::Win32::Foundation::HWND, toetsen: &std::co
         voer_uit(h, &toets("paste_end"))?;
         gw_rustig(h, 120);
     }
-    // 3. Het geheel kopiëren en mixen op de eindmarkering van het grote bestand.
+    // 3. Copy the whole and mix onto the end marker of the big file.
     gw_naar(h, toetsen, &reeks)?;
     voer_uit(h, &toets("select_all"))?;
     std::thread::sleep(Duration::from_millis(300));
@@ -876,8 +876,8 @@ fn gw_reeks(g: &Gegevens, h: windows::Win32::Foundation::HWND, toetsen: &std::co
     ))
 }
 
-/// Het grote bestand na het mixen altijd als WAV opslaan (Jaap, 7 dec 2026). Is het al .wav: gewoon opslaan.
-/// Anders: Opslaan als, zelfde naam en map, met .wav en het type Wave.
+/// After mixing, always save the big file as WAV (Jaap, 7 Dec 2026). If it is already .wav: just save.
+/// Otherwise: Save As, same name and folder, with .wav and the Wave type.
 fn gw_opslaan_wav(h: windows::Win32::Foundation::HWND, toetsen: &std::collections::BTreeMap<String, String>) -> String {
     let naam = gw_naam(&computer::titel(h));
     if naam.to_lowercase().ends_with(".wav") {
@@ -924,7 +924,7 @@ fn gw_opslaan_wav(h: windows::Win32::Foundation::HWND, toetsen: &std::collection
 fn goldwave(g: &Gegevens) -> Uitkomst {
     let doe = g.s("do").to_lowercase();
     let toetsen = goldwave_toetsen();
-    // Starten of openen
+    // Start or open
     if doe == "start" || doe == "open" {
         let exe = goldwave_exe();
         if doe == "open" {
@@ -933,7 +933,7 @@ fn goldwave(g: &Gegevens) -> Uitkomst {
                 return Err(format!("Not found: {}", p.display()));
             }
             let exe = exe?;
-            // -same: in de GoldWave die al open is (handleiding: Command Line Parameters)
+            // -same: in the GoldWave that is already open (manual: Command Line Parameters)
             computer::shell_start(&exe.display().to_string(), &format!("-same \"{}\"", p.display()))?;
             std::thread::sleep(Duration::from_millis(1500));
             let h = wacht_op_goldwave(20).ok_or("GoldWave did not appear within 20 seconds.")?;
@@ -983,7 +983,7 @@ fn goldwave(g: &Gegevens) -> Uitkomst {
             Ok(format!("Selected from {} to {}.", begin, einde))
         }
         "mix" | "crossfade" | "insert_silence" | "fade_in" | "fade_out" | "change_volume" | "maximize" => {
-            // Het venster openen en de getallen zelf invullen (namen uit de handleiding van GoldWave).
+            // Open the window and fill in the numbers yourself (names from the GoldWave manual).
             let getal = |naam: &str, standaard: Option<f64>| -> Option<String> {
                 g.f(naam).or(standaard).map(|v| {
                     let s = format!("{:.3}", v);
@@ -999,8 +999,8 @@ fn goldwave(g: &Gegevens) -> Uitkomst {
                 "change_volume" => vec![(&["Volume (dB)", "Volume"][..], getal("volume_db", None))],
                 _ => vec![(&["Maximum (dB)", "Maximum"][..], getal("volume_db", Some(-1.0)))],
             };
-            // Mixen: standaard op de eindmarkering (Jaap, 7 dec 2026). Eerst de beginmarkering daarheen zetten,
-            // dan begint de mix daar, wat GoldWave ook met "Time where mix will begin" doet (relatief of absoluut).
+            // Mixing: default onto the end marker (Jaap, 7 Dec 2026). First move the start marker there,
+            // then the mix starts there, which is also what GoldWave does with "Time where mix will begin" (relative or absolute).
             let mut velden = velden;
             let mut plek = String::new();
             if doe == "mix" && g.s("from").to_lowercase() != "start" {
@@ -1030,7 +1030,7 @@ fn goldwave(g: &Gegevens) -> Uitkomst {
                 "The GoldWave window for this did not open. Is something selected, and is there something on the clipboard? Use read_window.",
             )?;
             if doe == "mix" {
-                // "at" komt bovenop wat GoldWave al invult (de plek van de beginmarkering of 0).
+                // "at" is added on top of what GoldWave already fills in (the start marker position or 0).
                 if let Some(extra) = g.f("at") {
                     let namen: &[&str] = &["Time where mix will begin", "Time", "Tijd"];
                     let nu = crate::uia::lees_veld(d, namen).and_then(|w| gw_tijd(&w).ok()).map(|t| {

@@ -1,13 +1,13 @@
-//! Extra functies (Jaaps keuze, 7 dec 2026: "alle ideeën erin").
-//! [X01] Tekst op het scherm lezen met de tekstherkenning van Windows (OCR): ook plaatjes en ontoegankelijke programma's.
-//! [X02] Geluidjes: Pally begint, Pally is klaar, toestemming nodig, fout. Eigen geluidjes: Geluiden\<naam>.wav in de
-//!       map van de instellingen (begin.wav, klaar.wav, vraag.wav, fout.wav).
-//! [X03] Ongedaan maken: de laatste wijzigingen aan bestanden en mappen terugdraaien.
-//! [X04] Geplande opdrachten: "elke ochtend om 8 uur ...", bewaard in gepland.json.
-//! [X05] Een andere computer wakker maken (Wake-on-LAN).
-//! [X06] Iemand laten meekijken: Computer Afstandsbediening als die er is, anders Snelle hulp van Windows.
-//! [X07] Een bestand delen: kopie in een cloudmap (Pally kan zelf geen bestanden in WhatsApp versturen).
-//! [X08] Iets uitspreken (voor herinneringen).
+//! Extra features (Jaap's choice, 7 Dec 2026: "put all the ideas in").
+//! [X01] Read text on the screen with Windows text recognition (OCR): also images and inaccessible programs.
+//! [X02] Sounds: Pally starts, Pally is done, permission needed, error. Custom sounds: Geluiden\<name>.wav in the
+//!       settings folder (begin.wav, klaar.wav, vraag.wav, fout.wav).
+//! [X03] Undo: reverse the last changes to files and folders.
+//! [X04] Planned requests: "every morning at 8 ...", stored in gepland.json.
+//! [X05] Wake another computer (Wake-on-LAN).
+//! [X06] Let someone look along: Computer Afstandsbediening if present, otherwise Windows Quick Assist.
+//! [X07] Share a file: copy into a cloud folder (Pally itself cannot send files in WhatsApp).
+//! [X08] Speak something aloud (for reminders).
 
 use crate::basis::{self, t};
 use crate::computer::{self, Actie, Gegevens, Risico, Uitkomst};
@@ -42,9 +42,9 @@ pub fn voeg(l: &mut Vec<Actie>) {
         beschrijf: |g| t("Een link maken naar: ", "Make a link to: ") + &g.s("path"), doe: maak_link });
 }
 
-// ---------------------------------------------------------------- [X09] een link maken (11 dec 2026, Jaaps wens)
-// Met de optie "Link kopiëren" van de Dropbox-app (via het menu van Verkenner), daarna korter met TinyURL.
-// TinyURL ziet alleen de Dropbox-link (staat in de privacyverklaring). pCloud heeft geen optie in Verkenner: alleen Dropbox.
+// ---------------------------------------------------------------- [X09] make a link (11 Dec 2026, Jaap's wish)
+// With the Dropbox app "Copy link" option (via the Explorer menu), then shorten with TinyURL.
+// TinyURL only sees the Dropbox link (stated in the privacy notice). pCloud has no Explorer option: Dropbox only.
 
 fn maak_link(g: &Gegevens) -> Uitkomst {
     use std::os::windows::process::CommandExt;
@@ -66,11 +66,12 @@ fn maak_link(g: &Gegevens) -> Uitkomst {
     }
     let map = p.parent().map(|m| m.to_string_lossy().to_string()).unwrap_or_default();
     let naam = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    // Het klembord van de gebruiker eerst bewaren en daarna terugzetten.
+    // Save the user's clipboard text and restore it afterwards. Do not Clear first: that
+    // would erase non-text clipboard data and disturb screen readers that use the clipboard.
     let script = r#"
 Add-Type -AssemblyName System.Windows.Forms
-$oud = [System.Windows.Forms.Clipboard]::GetText()
-[System.Windows.Forms.Clipboard]::Clear()
+$oud = ''
+try { $oud = [System.Windows.Forms.Clipboard]::GetText() } catch {}
 $sh = New-Object -ComObject Shell.Application
 $i = $sh.Namespace($env:PB_MAP).ParseName($env:PB_NAAM)
 if ($i -eq $null) { 'FOUT: niet gevonden'; exit }
@@ -78,8 +79,15 @@ $v = $i.Verbs() | Where-Object { $n = $_.Name.Replace('&','').ToLower(); $n -mat
 if ($v -eq $null) { 'FOUT: geen optie'; exit }
 $v.DoIt()
 $t = ''
-for ($k = 0; $k -lt 40; $k++) { Start-Sleep -Milliseconds 500; $t = [System.Windows.Forms.Clipboard]::GetText(); if ($t -like 'http*') { break } }
-if ($oud) { [System.Windows.Forms.Clipboard]::SetText($oud) } else { [System.Windows.Forms.Clipboard]::Clear() }
+for ($k = 0; $k -lt 40; $k++) {
+  Start-Sleep -Milliseconds 500
+  try { $t = [System.Windows.Forms.Clipboard]::GetText() } catch { $t = '' }
+  if ($t -like 'http*' -and $t -ne $oud) { break }
+}
+try {
+  if ($oud) { [System.Windows.Forms.Clipboard]::SetText($oud) }
+  elseif ($t -like 'http*') { [System.Windows.Forms.Clipboard]::Clear() }
+} catch {}
 'LINK: ' + $t
 "#;
     let uit = std::process::Command::new("powershell.exe")
@@ -92,14 +100,14 @@ if ($oud) { [System.Windows.Forms.Clipboard]::SetText($oud) } else { [System.Win
     let tekst = String::from_utf8_lossy(&uit.stdout).to_string();
     let lang = tekst.lines().find_map(|r| r.trim().strip_prefix("LINK: ").map(|s| s.trim().to_string())).unwrap_or_default();
     if !lang.starts_with("http") {
-        basis::fout("link maken", basis::kort(&tekst, 200));
+        basis::fout("make link", basis::kort(&tekst, 200));
         return Err("Dropbox did not make a link. Is the Dropbox app running and signed in? The file may also still be syncing; try again in a minute.".into());
     }
     let kort = verkort(&lang).unwrap_or_else(|| lang.clone());
     Ok(format!("Link to {}: {}\n(Anyone with this link can open it. Send the link itself in WhatsApp.)", naam, kort))
 }
 
-/// Een lange link korter maken met TinyURL. None als het niet lukt (dan de lange link gebruiken).
+/// Shorten a long link with TinyURL. None if it fails (then use the long link).
 fn verkort(lang: &str) -> Option<String> {
     let mut enc = String::new();
     for b in lang.bytes() {
@@ -116,7 +124,7 @@ fn verkort(lang: &str) -> Option<String> {
     if s.starts_with("https://tinyurl.com/") { Some(s) } else { None }
 }
 
-// ---------------------------------------------------------------- [X01] tekst op het scherm (OCR)
+// ---------------------------------------------------------------- [X01] text on the screen (OCR)
 
 fn foto(h: HWND) -> Result<(i32, i32, Vec<u8>), String> {
     use windows::Win32::Foundation::RECT;
@@ -196,7 +204,7 @@ fn lees_scherm(g: &Gegevens) -> Uitkomst {
     Ok(basis::kort_regels(&tekst, 20000))
 }
 
-// ---------------------------------------------------------------- [X02] geluidjes
+// ---------------------------------------------------------------- [X02] sounds
 
 #[derive(Clone, Copy)]
 pub enum Geluid {
@@ -213,7 +221,7 @@ fn wav(tonen: &[(f32, f32)]) -> Vec<u8> {
         let n = (rate as f32 * sec) as usize;
         for i in 0..n {
             let tijd = i as f32 / rate as f32;
-            // zacht in en uit, geen klik
+            // soft fade in and out, no click
             let rand = (i.min(n - i) as f32 / (rate as f32 * 0.01)).min(1.0);
             let v = (tijd * hz * std::f32::consts::TAU).sin() * 0.25 * rand;
             data.push((v * i16::MAX as f32) as i16);
@@ -269,7 +277,7 @@ pub fn speel(g: Geluid) {
     }
 }
 
-// ---------------------------------------------------------------- [X03] ongedaan maken
+// ---------------------------------------------------------------- [X03] undo
 
 #[derive(Clone, Debug)]
 pub enum Stap {
@@ -296,7 +304,7 @@ pub fn onthoud(s: Stap) {
     }
 }
 
-/// Voor het overschrijven van een bestand: eerst een kopie bewaren (tot 100 MB).
+/// Before overwriting a file: first keep a copy (up to 100 MB).
 pub fn bewaar_voor_overschrijven(p: &Path) {
     let Ok(m) = std::fs::metadata(p) else { return };
     if !m.is_file() || m.len() > 100 * 1024 * 1024 {
@@ -393,12 +401,12 @@ pub fn ongedaan_maken(aantal: usize) -> Uitkomst {
     Ok(uit.join("\n"))
 }
 
-// ---------------------------------------------------------------- [X04] geplande opdrachten
+// ---------------------------------------------------------------- [X04] planned requests
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Gepland {
     pub nummer: u32,
-    /// "JJJJ-MM-DD UU:MM", computertijd
+    /// "YYYY-MM-DD HH:MM", computer time
     pub wanneer: String,
     /// none, daily, weekdays, weekly
     pub herhaal: String,
@@ -467,7 +475,7 @@ pub fn lijst_gepland() -> String {
     l.iter().map(|g| format!("{}. {} ({}): {}", g.nummer, g.wanneer, g.herhaal, g.opdracht)).collect::<Vec<_>>().join("\n")
 }
 
-/// Voor het menu: in gewone woorden.
+/// For the menu: in plain words.
 pub fn lijst_gepland_tekst() -> String {
     let l = laad_gepland();
     if l.is_empty() {
@@ -508,7 +516,7 @@ pub fn wis_gepland() {
     bewaar_gepland(&[]);
 }
 
-/// Welke opdrachten zijn nu aan de beurt? (Herhalende schuiven door naar de volgende keer.)
+/// Which requests are due now? (Repeating ones advance to the next time.)
 pub fn aan_de_beurt() -> Vec<String> {
     use chrono::{Datelike, Weekday};
     let mut l = laad_gepland();
@@ -524,7 +532,7 @@ pub fn aan_de_beurt() -> Vec<String> {
             return true;
         }
         veranderd = true;
-        // Te laat (bijvoorbeeld de computer stond uit)? Alleen uitvoeren als het minder dan een uur geleden was.
+        // Too late (for example the computer was off)? Only run if it was less than an hour ago.
         if nu - d < chrono::Duration::hours(1) {
             uit.push(g.opdracht.clone());
         }
@@ -551,7 +559,7 @@ pub fn aan_de_beurt() -> Vec<String> {
     uit
 }
 
-// ---------------------------------------------------------------- [X05] wakker maken
+// ---------------------------------------------------------------- [X05] wake up
 
 pub fn maak_wakker(mac: &str) -> Uitkomst {
     let hex: String = mac.chars().filter(|c| c.is_ascii_hexdigit()).collect();
@@ -574,7 +582,7 @@ pub fn maak_wakker(mac: &str) -> Uitkomst {
     Ok("Wake-up signal sent. If Wake-on-LAN is on in that computer, it starts within a minute.".into())
 }
 
-// ---------------------------------------------------------------- [X06] iemand laten meekijken
+// ---------------------------------------------------------------- [X06] let someone look along
 
 pub fn hulp_vragen() -> Uitkomst {
     for naam in ["Computer Afstandsbediening", "ComputerAfstandsbediening"] {
@@ -593,7 +601,7 @@ pub fn hulp_vragen() -> Uitkomst {
     Ok("Quick Assist of Windows is started. The helper gives the user a code; the user types it there.".into())
 }
 
-// ---------------------------------------------------------------- [X07] een bestand delen via de cloud
+// ---------------------------------------------------------------- [X07] share a file through the cloud
 
 fn deel(g: &Gegevens) -> Uitkomst {
     let bron = computer::pad(&g.s("path"))?;

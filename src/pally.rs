@@ -1,12 +1,12 @@
-﻿//! De koppeling met Pally.
-//! [P01] Pally (pally.com) is een persoonlijke assistent van Pally Technologies, Inc.
-//! Dit programma praat zelf met Pally, zonder Claude of ChatGPT ertussen:
-//! - Inloggen: OAuth 2.1 met eigen aanmelding (dynamic client registration) en PKCE.
-//!   De browser (Firefox) komt terug op 127.0.0.1 (een vrije poort), daar luistert het programma even.
-//! - Praten: de MCP-server van Pally (https://api.app.pally.com/mcp, Streamable HTTP),
-//!   met de tools message_pally (vraag sturen) en check_pally (antwoord ophalen als Pally nog bezig was).
-//! - De sleutel staat versleuteld met Windows (DPAPI, alleen voor deze gebruiker) in pally.dat.
-//! Pally zet achter een antwoord soms een Engels briefje voor AI-programma's ("Relay note"): dat gaat eruit.
+﻿//! The link with Pally.
+//! [P01] Pally (pally.com) is a personal assistant from Pally Technologies, Inc.
+//! This program talks to Pally itself, without Claude or ChatGPT in between:
+//! - Sign-in: OAuth 2.1 with its own registration (dynamic client registration) and PKCE.
+//!   The browser (Firefox) returns to 127.0.0.1 (a free port), where the program listens briefly.
+//! - Talking: Pally's MCP server (https://api.app.pally.com/mcp, Streamable HTTP),
+//!   with the tools message_pally (send a question) and check_pally (fetch the answer if Pally was still busy).
+//! - The key is encrypted with Windows (DPAPI, only for this user) in pally.dat.
+//! Pally sometimes appends an English note for AI programs ("Relay note"): that is stripped.
 
 use crate::basis::{self, t};
 use base64::Engine;
@@ -21,13 +21,13 @@ const BASIS: &str = "https://api.app.pally.com";
 const MCP: &str = "https://api.app.pally.com/mcp";
 const PROTOCOL: &str = "2025-06-18";
 
-/// Iets waar je een bericht naartoe stuurt en een antwoord van terugkrijgt: Pally zelf, of de proef-Pally.
+/// Something you send a message to and get a reply from: Pally itself, or the trial Pally.
 pub trait Bron: Send + Sync {
-    /// Stuurt een bericht en wacht op het antwoord. None = gestopt.
+    /// Sends a message and waits for the reply. None = stopped.
     fn stuur(&self, tekst: &str, stop: &AtomicBool, bezig: &dyn Fn(&str)) -> Result<Option<String>, String>;
 }
 
-/// Jaaps wens: duidelijk zeggen dat Pally van andere makers is.
+/// Jaap's wish: clearly say that Pally is from other makers.
 pub fn verklaring() -> String {
     t(
         "Let op: Pally is gemaakt door Pally Technologies, niet door de maker van Pally Bediening. Dit programma geeft je vragen alleen door, en doet op je computer wat Pally vraagt. \
@@ -45,7 +45,7 @@ struct Koppeling {
     redirect_uri: String,
     access_token: String,
     refresh_token: String,
-    /// Unix-tijd in seconden
+    /// Unix time in seconds
     verloopt: i64,
 }
 
@@ -67,17 +67,17 @@ fn bewaar(k: &Koppeling) {
     let s = serde_json::to_vec(k).unwrap_or_default();
     if let Some(v) = basis::versleutel(&s) {
         if let Err(e) = basis::veilig_schrijven(&pad(), &v) {
-            basis::fout("sleutel van Pally bewaren", e);
+            basis::fout("saving Pally key", e);
         }
     }
 }
 
-/// [P05] Voor de service: de koppeling als tekst (gaat alleen door de beveiligde pijp, nooit in het logboek).
+/// [P05] For the service: the link as text (goes only through the secure pipe, never into the log).
 pub fn als_tekst() -> Option<String> {
     laad().and_then(|k| serde_json::to_string(&k).ok())
 }
 
-/// De koppeling van de andere kant (service of programma) overnemen, als die nieuwer is.
+/// Take over the link from the other side (service or program), if it is newer.
 pub fn neem_over(tekst: &str) -> bool {
     let Ok(nieuw) = serde_json::from_str::<Koppeling>(tekst) else { return false };
     if nieuw.refresh_token.is_empty() && nieuw.access_token.is_empty() {
@@ -98,7 +98,7 @@ pub fn ontkoppel() {
     let _ = std::fs::remove_file(pad());
     let _ = std::fs::remove_file(pad().with_extension("vorige"));
     *SESSIE.lock().unwrap() = None;
-    basis::schrijf("Ontkoppeld van Pally.");
+    basis::schrijf("Unlinked from Pally.");
 }
 
 fn nu() -> i64 {
@@ -107,7 +107,7 @@ fn nu() -> i64 {
 
 // ---------------------------------------------------------------- internet
 
-/// De verbinding met internet (ureq met rustls en ring; de proxy van Windows wordt gevolgd).
+/// The internet connection (ureq with rustls and ring; the Windows proxy is followed).
 pub fn agent() -> &'static ureq::Agent {
     static A: OnceLock<ureq::Agent> = OnceLock::new();
     A.get_or_init(|| {
@@ -125,7 +125,7 @@ pub fn agent() -> &'static ureq::Agent {
     })
 }
 
-/// [P06] Een foutcode van Pally in gewone woorden (de code zelf staat in het logboek).
+/// [P06] A Pally error code in plain words (the code itself goes into the log).
 fn fout_tekst(code: u16) -> String {
     match code {
         401 | 403 => t("Pally geeft dit programma geen toegang. Kies in het menu Pally: Koppelen met Pally.", "Pally does not give this program access. In the Pally menu, choose Link with Pally."),
@@ -193,15 +193,15 @@ fn willekeurig(n: usize) -> String {
     b64url(&b)
 }
 
-// ---------------------------------------------------------------- koppelen
+// ---------------------------------------------------------------- link
 
-/// Koppelen: opent de browser (Firefox) en wacht tot Pally terugstuurt. Geeft een tekst voor de gebruiker.
+/// Link: opens the browser (Firefox) and waits until Pally replies. Returns a text for the user.
 pub fn koppel(stop: &AtomicBool, toon_code: &dyn Fn(&str)) -> Result<String, String> {
     let luisteraar = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let poort = luisteraar.local_addr().map_err(|e| e.to_string())?.port();
     let redirect = format!("http://127.0.0.1:{}/callback", poort);
 
-    // 1. Het programma meldt zich aan bij Pally
+    // 1. The program registers with Pally
     let aanmelding = json!({
         "client_name": basis::NAAM,
         "redirect_uris": [redirect],
@@ -214,7 +214,7 @@ pub fn koppel(stop: &AtomicBool, toon_code: &dyn Fn(&str)) -> Result<String, Str
     let v: Value = serde_json::from_str(&antw).map_err(|e| e.to_string())?;
     let client_id = v["client_id"].as_str().ok_or_else(|| t("Pally gaf geen aanmelding terug.", "Pally didn't return a registration."))?.to_string();
 
-    // 2. De browser openen
+    // 2. Open the browser
     let verifier = willekeurig(32);
     let challenge = b64url(ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes()).as_ref());
     let staat = willekeurig(16);
@@ -227,16 +227,16 @@ pub fn koppel(stop: &AtomicBool, toon_code: &dyn Fn(&str)) -> Result<String, Str
         staat,
         url_enc(MCP)
     );
-    // 3. Pally geeft een code (bijvoorbeeld PALLY-AJSN44). Die stuur je zelf in je chat met Pally (WhatsApp).
-    //    Het programma haalt de pagina zelf op (geen browser nodig), leest de code voor en kijkt elke 2 seconden
-    //    of Pally hem heeft. Verloopt de code, dan haalt het vanzelf een nieuwe.
+    // 3. Pally gives a code (for example PALLY-AJSN44). You send that yourself in your chat with Pally (WhatsApp).
+    //    The program fetches the page itself (no browser needed), reads the code aloud and checks every 2 seconds
+    //    whether Pally has it. If the code expires, it fetches a new one automatically.
     let grens = Instant::now() + Duration::from_secs(15 * 60);
     let mut code = String::new();
     'buiten: loop {
         let pagina_tekst = {
             let mut r = agent().get(&url).header("Accept", "text/html").call().map_err(geen_internet)?;
             if r.status().as_u16() >= 300 {
-                basis::fout("Pally koppelpagina", r.status());
+                basis::fout("Pally link page", r.status());
                 return Err(fout_tekst(r.status().as_u16()));
             }
             r.body_mut().with_config().limit(2 * 1024 * 1024).read_to_string().map_err(geen_internet)?
@@ -244,10 +244,10 @@ pub fn koppel(stop: &AtomicBool, toon_code: &dyn Fn(&str)) -> Result<String, Str
         let sessie = regex::Regex::new(r#"const session="([^"]+)""#).unwrap().captures(&pagina_tekst).map(|c| c[1].to_string());
         let pally_code = regex::Regex::new(r"PALLY-[A-Z0-9]{4,12}").unwrap().find(&pagina_tekst).map(|m| m.as_str().to_string());
         let (Some(sessie), Some(pally_code)) = (sessie, pally_code) else {
-            basis::fout("Pally koppelpagina", basis::kort(&pagina_tekst, 300));
+            basis::fout("Pally link page", basis::kort(&pagina_tekst, 300));
             return Err(t("Pally gaf geen koppelcode. Probeer het later nog eens.", "Pally did not give a link code. Please try again later."));
         };
-        basis::schrijf("Koppelen: Pally gaf een koppelcode (de code zelf staat niet in het logboek); wachten tot Pally hem heeft.");
+        basis::schrijf("Linking: Pally gave a link code (the code itself is not in the log); waiting until Pally has it.");
         toon_code(&pally_code);
         let status_url = format!("{}/mcp/oauth/authorize/status?session={}", BASIS, url_enc(&sessie));
         loop {
@@ -279,24 +279,24 @@ pub fn koppel(stop: &AtomicBool, toon_code: &dyn Fn(&str)) -> Result<String, Str
                         }
                     }
                     if code.is_empty() || st != staat {
-                        basis::fout("Pally koppelen", "geen code of verkeerde state in redirect_url");
+                        basis::fout("Pally linking", "no code or wrong state in redirect_url");
                         return Err(t("Pally stuurde een onbekend antwoord. Kies nog een keer Koppelen.", "Pally sent an unknown answer. Choose Link again."));
                     }
-                    basis::schrijf("Koppelen: Pally heeft de code ontvangen.");
+                    basis::schrijf("Linking: Pally received the code.");
                     break 'buiten;
                 }
                 "expired" => {
-                    basis::schrijf("Koppelen: de code is verlopen (Pally kreeg hem niet binnen 10 minuten); er komt een nieuwe.");
+                    basis::schrijf("Linking: the code expired (Pally did not get it within 10 minutes); a new one is coming.");
                     continue 'buiten;
                 }
                 "pending" => {}
-                ander => basis::schrijf(&format!("Koppelen: onbekende stand bij Pally: {}", basis::kort(ander, 60))),
+                ander => basis::schrijf(&format!("Linking: unknown status from Pally: {}", basis::kort(ander, 60))),
             }
         }
     }
     drop(luisteraar);
 
-    // 4. De code inwisselen voor de sleutel
+    // 4. Exchange the code for the key
     let mut k = Koppeling { client_id: client_id.clone(), redirect_uri: redirect.clone(), ..Default::default() };
     haal_sleutel(
         &format!(
@@ -310,7 +310,7 @@ pub fn koppel(stop: &AtomicBool, toon_code: &dyn Fn(&str)) -> Result<String, Str
         &mut k,
     )?;
     *SESSIE.lock().unwrap() = None;
-    basis::schrijf("Gekoppeld met Pally.");
+    basis::schrijf("Linked with Pally.");
     Ok(t(
         "Gelukt: Pally Bediening is gekoppeld met Pally. Typ je vraag in het vak Bericht aan Pally en druk op Enter.",
         "Done: Pally Bediening is linked to Pally. Type your question in the Message to Pally box and press Enter.",
@@ -338,7 +338,7 @@ fn vernieuw(k: &mut Koppeling) -> bool {
     match haal_sleutel(&f, k) {
         Ok(()) => true,
         Err(e) => {
-            basis::fout("sleutel van Pally vernieuwen", e);
+            basis::fout("refreshing Pally key", e);
             false
         }
     }
@@ -355,7 +355,7 @@ enum McpFout {
     Anders(String),
 }
 
-/// Uit een event-stream: alle data-blokken, elk op een eigen regel.
+/// From an event stream: all data blocks, each on its own line.
 fn uit_stroom(tekst: &str) -> Vec<String> {
     let mut uit = vec![];
     let mut data = String::new();
@@ -459,8 +459,8 @@ fn begin(k: &mut Koppeling) -> Result<(), McpFout> {
     Ok(())
 }
 
-/// De namen van Pally's tools (en hun invoer) worden bij de server opgevraagd: de nieuwe server (api.app.pally.com)
-/// kan ze anders noemen dan de oude (message_pally met text, check_pally met turn_id).
+/// The names of Pally's tools (and their input) are asked from the server: the new server (api.app.pally.com)
+/// may name them differently from the old one (message_pally with text, check_pally with turn_id).
 #[derive(Clone)]
 struct Namen {
     stuur: String,
@@ -503,7 +503,7 @@ fn namen(k: &mut Koppeling) -> Namen {
     if let Ok(r) = verzoek(k, "tools/list", Some(json!({})), false, true) {
         let tools: Vec<Value> = r["tools"].as_array().cloned().unwrap_or_default();
         let lijst: Vec<String> = tools.iter().filter_map(|t| t["name"].as_str().map(String::from)).collect();
-        basis::schrijf(&format!("Pally-tools: {}", lijst.join(", ")));
+        basis::schrijf(&format!("Pally tools: {}", lijst.join(", ")));
         let zoek = |woorden: &[&str]| -> Option<&Value> {
             for w in woorden {
                 if let Some(t) = tools.iter().find(|t| t["name"].as_str().map(|x| x.to_lowercase() == *w).unwrap_or(false)) {
@@ -525,7 +525,7 @@ fn namen(k: &mut Koppeling) -> Namen {
             n.check = t["name"].as_str().unwrap_or("check_pally").to_string();
             n.check_arg = kies_arg(t, &["turn_id", "turn", "id"], "turn_id");
         }
-        basis::schrijf(&format!("Pally: sturen met {}({}), ophalen met {}({})", n.stuur, n.stuur_arg, n.check, n.check_arg));
+        basis::schrijf(&format!("Pally: send with {}({}), fetch with {}({})", n.stuur, n.stuur_arg, n.check, n.check_arg));
     }
     *NAMEN.lock().unwrap() = Some(n.clone());
     n
@@ -554,17 +554,17 @@ fn tool(k: &mut Koppeling, naam: &str, args: Value) -> Result<Antwoord, McpFout>
         return Err(McpFout::Anders(format!("{}{}", t("Pally zegt: ", "Pally says: "), zonder_briefje(&tekst))));
     }
     let a = lees_antwoord(r.get("structuredContent"), &tekst);
-    // [P08] Leeg antwoord: opschrijven wat Pally precies stuurde (11 dec 2026, om lege antwoorden te begrijpen).
+    // [P08] Empty reply: log exactly what Pally sent (11 Dec 2026, to understand empty replies).
     if a.klaar && a.tekst.trim().is_empty() {
-        basis::schrijf(&format!("Pally gaf een leeg antwoord ({}). Wat Pally stuurde: {}", naam, basis::kort(&r.to_string(), 1500)));
+        basis::schrijf(&format!("Pally gave an empty reply ({}). What Pally sent: {}", naam, basis::kort(&r.to_string(), 1500)));
     }
     Ok(a)
 }
 
-/// Pally geeft het antwoord op drie manieren (4 dec 2026 gezien in Maatje):
-/// 1. als gestructureerde gegevens (structuredContent) met status, turn_id en reply;
-/// 2. als JSON-tekst met dezelfde velden;
-/// 3. als gewone tekst, bijvoorbeeld "Pally is still working. Call check_pally with turn_id <id>."
+/// Pally gives the reply in three ways (seen in Maatje on 4 Dec 2026):
+/// 1. as structured data (structuredContent) with status, turn_id and reply;
+/// 2. as JSON text with the same fields;
+/// 3. as plain text, for example "Pally is still working. Call check_pally with turn_id <id>."
 pub fn lees_antwoord(gestructureerd: Option<&Value>, tekst: &str) -> Antwoord {
     let mut pj = gestructureerd.filter(|v| !v["status"].is_null()).cloned();
     if pj.is_none() {
@@ -606,18 +606,18 @@ pub fn lees_antwoord(gestructureerd: Option<&Value>, tekst: &str) -> Antwoord {
     Antwoord { klaar: status != "working", turn_id: pj["turn_id"].as_str().map(|s| s.to_string()), tekst: zonder_briefje(&tb) }
 }
 
-/// Pally zet achter een antwoord soms een Engels briefje voor AI-programma's ("Relay note (not for display): ...").
+/// Pally sometimes appends an English note for AI programs ("Relay note (not for display): ...").
 pub fn zonder_briefje(tekst: &str) -> String {
     static RE: OnceLock<regex::Regex> = OnceLock::new();
-    // Zonder look-ahead (die kent de regex-crate niet): tot een lege regel, of tot het einde.
+    // Without look-ahead (the regex crate does not support it): until a blank line, or until the end.
     let re = RE.get_or_init(|| regex::Regex::new(r"(?is)\s*Relay note\s*\(not for display\):.*?(\r?\n[ \t]*\r?\n|\z)").unwrap());
     re.replace_all(tekst, "\n\n").trim().to_string()
 }
 
-/// [P07] Zoveel tekens mag één deel zijn (Pally: 1 tot 8000; ruimte voor de kop van een deel).
+/// [P07] How many characters one part may be (Pally: 1 to 8000; room for a part header).
 const DEEL_MAX: usize = 7000;
 
-/// Een lange tekst in delen van hooguit DEEL_MAX tekens, het liefst op het einde van een regel. Nooit een leeg deel.
+/// Split a long text into parts of at most DEEL_MAX characters, preferably at the end of a line. Never an empty part.
 fn in_delen(tekst: &str) -> Vec<String> {
     let tekst = if tekst.trim().is_empty() { "(empty)" } else { tekst };
     if tekst.chars().count() <= 7900 {
@@ -629,7 +629,7 @@ fn in_delen(tekst: &str) -> Vec<String> {
     for regel in tekst.split_inclusive('\n') {
         let mut regel = regel;
         let mut rl = regel.chars().count();
-        // Een regel die zelf te lang is, in stukken.
+        // A line that is itself too long, in pieces.
         while rl > DEEL_MAX {
             if lengte > 0 {
                 delen.push(std::mem::take(&mut huidig));
@@ -654,7 +654,7 @@ fn in_delen(tekst: &str) -> Vec<String> {
     delen
 }
 
-/// Eén bericht naar Pally sturen en wachten op het antwoord (None = gestopt).
+/// Send one message to Pally and wait for the reply (None = stopped).
 fn een_bericht(k: &mut Koppeling, nm: &Namen, tekst: &str, stop: &AtomicBool, bezig: &dyn Fn(&str)) -> Result<Option<String>, McpFout> {
     let mut a = tool(k, &nm.stuur, json!({ nm.stuur_arg.clone(): tekst }))?;
     let begin = Instant::now();
@@ -682,7 +682,7 @@ fn een_bericht(k: &mut Koppeling, nm: &Namen, tekst: &str, stop: &AtomicBool, be
     Ok(Some(a.tekst.trim().to_string()))
 }
 
-/// Pally zelf.
+/// Pally itself.
 pub struct Pally;
 
 impl Bron for Pally {
@@ -695,7 +695,7 @@ impl Bron for Pally {
                 begin(&mut k)?;
             }
             let nm = namen(&mut k);
-            // [P07] Pally neemt hooguit 8000 tekens per bericht (11 dec 2026). Langer: in delen sturen.
+            // [P07] Pally accepts at most 8000 characters per message (11 Dec 2026). Longer: send in parts.
             let delen = in_delen(tekst);
             let n = delen.len();
             let mut laatste = None;
@@ -708,7 +708,7 @@ impl Bron for Pally {
                     format!("[Pally Bediening] PART {} OF {} (the last part). The earlier parts are in my previous messages. Now handle the whole message.\n\n{}", n, n, deel)
                 };
                 if n > 1 {
-                    basis::schrijf(&format!("Lang bericht: deel {} van {} naar Pally.", i + 1, n));
+                    basis::schrijf(&format!("Long message: part {} of {} to Pally.", i + 1, n));
                 }
                 match een_bericht(&mut k, &nm, &bericht, stop, bezig)? {
                     None => return Ok(None),

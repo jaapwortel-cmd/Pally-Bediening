@@ -1,10 +1,10 @@
-//! [M01] MCP in twee richtingen.
-//! 1. Server: `PallyBediening.exe --mcp` praat MCP via stdio (JSON-RPC, één bericht per regel). Zo kan Claude Desktop,
-//!    Claude Code of een ander AI-programma de computer bedienen met dezelfde opdrachten als Pally. Elke opdracht is een tool.
-//!    Wijzigen en gevaarlijke dingen: eerst een Ja/Nee-vraag op het scherm (instelling "mcptoestemming", standaard aan).
-//! 2. Client: in mcp.json (in %APPDATA%\Pally Bediening, zelfde opbouw als bij Claude: {"mcpServers": {...}}) zet je andere
-//!    MCP-servers. Pally gebruikt ze met de opdrachten mcp_list_tools en mcp_call. Servers met "command" (stdio) of "url" (HTTP).
-//! Eigen JSON-RPC (geen extra pakket): MCP is hier alleen regels JSON lezen en schrijven.
+//! [M01] MCP in both directions.
+//! 1. Server: `PallyBediening.exe --mcp` speaks MCP over stdio (JSON-RPC, one message per line). That way Claude Desktop,
+//!    Claude Code or another AI program can operate the computer with the same commands as Pally. Each command is a tool.
+//!    Changes and dangerous things: first a Yes/No question on screen (setting "mcptoestemming", on by default).
+//! 2. Client: in mcp.json (in %APPDATA%\Pally Bediening, same layout as with Claude: {"mcpServers": {...}}) you put other
+//!    MCP servers. Pally uses them with the commands mcp_list_tools and mcp_call. Servers with "command" (stdio) or "url" (HTTP).
+//! Own JSON-RPC (no extra crate): MCP here is only reading and writing lines of JSON.
 
 use crate::basis::{self, t};
 use crate::computer::{self, Actie, Gegevens, Risico, Uitkomst};
@@ -19,7 +19,7 @@ use std::time::Duration;
 
 const PROTOCOL: &str = "2025-06-18";
 
-// ---------------------------------------------------------------- [M02] server (voor Claude en andere AI-programma's)
+// ---------------------------------------------------------------- [M02] server (for Claude and other AI programs)
 
 fn schema() -> Value {
     json!({"type": "object", "additionalProperties": true})
@@ -76,10 +76,10 @@ fn roep_aan(params: &Value) -> Value {
         return tekst_uit("REFUSED: the user pressed the emergency stop of Pally Bediening. Do nothing more on this computer for now; tell the user.".into(), true);
     }
     if !mag(a, &g) {
-        basis::schrijf(&format!("MCP (ander AI-programma), geweigerd: {}", wat));
+        basis::schrijf(&format!("MCP (other AI program), refused: {}", wat));
         return tekst_uit("REFUSED: the user said no.".into(), true);
     }
-    basis::schrijf(&format!("MCP (ander AI-programma): {}", wat));
+    basis::schrijf(&format!("MCP (other AI program): {}", wat));
     match (a.doe)(&g) {
         Ok(s) => tekst_uit(s, false),
         Err(e) => tekst_uit(e, true),
@@ -93,9 +93,9 @@ Changes may need the user's permission on screen; REFUSED means the user said no
         .to_string()
 }
 
-/// `PallyBediening.exe --mcp`: draait tot de andere kant stdin sluit.
+/// `PallyBediening.exe --mcp`: runs until the other side closes stdin.
 pub fn server() {
-    basis::schrijf("MCP-server gestart (voor een ander AI-programma).");
+    basis::schrijf("MCP server started (for another AI program).");
     let stdin = std::io::stdin();
     let mut uit = std::io::stdout();
     for regel in stdin.lock().lines() {
@@ -112,7 +112,7 @@ pub fn server() {
                 continue;
             }
         };
-        let Some(id) = v.get("id").cloned() else { continue }; // meldingen (notifications): geen antwoord
+        let Some(id) = v.get("id").cloned() else { continue }; // notifications: no reply
         let methode = v["method"].as_str().unwrap_or("");
         let resultaat = match methode {
             "initialize" => Ok(json!({
@@ -135,10 +135,10 @@ pub fn server() {
         let _ = writeln!(uit, "{}", antw);
         let _ = uit.flush();
     }
-    basis::schrijf("MCP-server gestopt.");
+    basis::schrijf("MCP server stopped.");
 }
 
-/// Noodknop: een bestandje met de tijd; 5 minuten lang weigert de MCP-server alles (dat draait in een ander proces).
+/// Emergency stop: a small file with the time; for 5 minutes the MCP server refuses everything (that runs in another process).
 fn noodstop_pad() -> PathBuf {
     basis::eigen_map().join("noodstop.txt")
 }
@@ -154,7 +154,7 @@ pub fn noodstop_actief() -> bool {
         .is_some_and(|t| chrono::Local::now().timestamp() - t < 300)
 }
 
-// ---------------------------------------------------------------- [M03] Claude Desktop koppelen
+// ---------------------------------------------------------------- [M03] link Claude Desktop
 
 fn claude_configs() -> Vec<PathBuf> {
     let mut l = vec![];
@@ -162,7 +162,7 @@ fn claude_configs() -> Vec<PathBuf> {
         l.push(PathBuf::from(a).join("Claude").join("claude_desktop_config.json"));
     }
     if let Ok(a) = std::env::var("LOCALAPPDATA") {
-        // Claude uit de Microsoft Store
+        // Claude from the Microsoft Store
         if let Ok(rd) = std::fs::read_dir(PathBuf::from(&a).join("Packages")) {
             for e in rd.flatten() {
                 if e.file_name().to_string_lossy().starts_with("Claude_") {
@@ -174,7 +174,7 @@ fn claude_configs() -> Vec<PathBuf> {
     l
 }
 
-/// Zet Pally Bediening in de instellingen van Claude Desktop. Geeft een tekst voor de gebruiker.
+/// Put Pally Bediening in Claude Desktop's settings. Returns a text for the user.
 pub fn koppel_claude() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut gedaan = 0;
@@ -203,32 +203,32 @@ pub fn koppel_claude() -> Result<String, String> {
             "Claude Desktop was not found on this computer. Install Claude Desktop and start it once; then choose this command again.",
         ));
     }
-    basis::schrijf("Pally Bediening in Claude Desktop gezet.");
+    basis::schrijf("Pally Bediening put into Claude Desktop.");
     Ok(t(
         "Gelukt. Sluit Claude Desktop helemaal af (ook in het systeemvak) en start het opnieuw. Daarna kan Claude je computer bedienen via Pally Bediening. Bij wijzigingen vraagt Pally Bediening eerst of het mag.",
         "Done. Close Claude Desktop completely (also in the notification area) and start it again. Then Claude can operate your computer through Pally Bediening. For changes, Pally Bediening asks first.",
     ))
 }
 
-/// De opdracht voor Claude Code (om te kopiëren).
+/// The command for Claude Code (to copy).
 pub fn claude_code_opdracht() -> String {
     let exe = std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
     format!("claude mcp add pally-bediening -- \"{}\" --mcp", exe)
 }
 
-// ---------------------------------------------------------------- [M04] client (andere MCP-servers voor Pally)
+// ---------------------------------------------------------------- [M04] client (other MCP servers for Pally)
 
 pub fn config_pad() -> PathBuf {
     basis::eigen_map().join("mcp.json")
 }
 
-/// Maakt mcp.json met een voorbeeld als die er nog niet is, en geeft het pad.
+/// Creates mcp.json with an example if it does not exist yet, and returns the path.
 pub fn maak_config() -> PathBuf {
     let p = config_pad();
     if !p.exists() {
         let voorbeeld = json!({
             "mcpServers": {},
-            "_uitleg": "Zet hier MCP-servers, net als bij Claude. Voorbeeld: \"mcpServers\": {\"bestanden\": {\"command\": \"npx\", \"args\": [\"-y\", \"@modelcontextprotocol/server-filesystem\", \"C:\\\\Users\\\\Jaap\\\\Documents\"]}, \"web\": {\"url\": \"https://voorbeeld.nl/mcp\"}}"
+            "_uitleg": "Put MCP servers here, just like with Claude. Example: \"mcpServers\": {\"files\": {\"command\": \"npx\", \"args\": [\"-y\", \"@modelcontextprotocol/server-filesystem\", \"C:\\\\Users\\\\Jaap\\\\Documents\"]}, \"web\": {\"url\": \"https://example.com/mcp\"}}"
         });
         let _ = std::fs::write(&p, serde_json::to_string_pretty(&voorbeeld).unwrap_or_default());
     }
@@ -357,9 +357,9 @@ fn start(naam: &str, c: &Value) -> Result<Verbinding, String> {
         }
         {
             use std::os::windows::process::CommandExt;
-            p.creation_flags(0x0800_0000); // geen zwart venster
+            p.creation_flags(0x0800_0000); // no black console window
         }
-        // npx en dergelijke zijn .cmd-bestanden: dan via cmd /c
+        // npx and similar are .cmd files: then via cmd /c
         let mut kind = match p.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
             Ok(k) => k,
             Err(_) => {
@@ -398,7 +398,7 @@ fn start(naam: &str, c: &Value) -> Result<Verbinding, String> {
         json!({"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "pally-bediening", "version": basis::VERSIE}}),
     )?;
     v.meld("notifications/initialized");
-    basis::schrijf(&format!("MCP-server verbonden: {}", naam));
+    basis::schrijf(&format!("MCP server connected: {}", naam));
     Ok(v)
 }
 
@@ -416,7 +416,7 @@ fn met_server<T>(naam: &str, f: impl FnOnce(&mut Verbinding) -> Result<T, String
     }
     let r = f(kaart.get_mut(&echte).unwrap());
     if r.is_err() {
-        // Bij een fout de verbinding weggooien; de volgende keer opnieuw starten.
+        // On error, drop the connection; start again next time.
         if let Some(Verbinding::Stdio(mut s)) = kaart.remove(&echte) {
             let _ = s.kind.kill();
         }
@@ -424,7 +424,7 @@ fn met_server<T>(naam: &str, f: impl FnOnce(&mut Verbinding) -> Result<T, String
     r
 }
 
-/// Alle MCP-servers stoppen (bij afsluiten).
+/// Stop all MCP servers (on quit).
 pub fn stop_alles() {
     if let Some(k) = VERBINDINGEN.lock().unwrap().as_mut() {
         for (_, v) in k.drain() {

@@ -1,21 +1,30 @@
-﻿Wijzigingen in Pally Bediening
+# Wijzigingen in Pally Bediening
 
-Versie 0.0.0.4 (11 december 2026), testversie
+## Versie 0.0.0.4 (11 december 2026), testversie
+
 - Nieuw: een korte link maken naar een bestand of map in je Dropbox. Vraag bijvoorbeeld via WhatsApp: zoek het bestand verslag.pdf en stuur Marie een link. Pally Bediening zoekt het bestand, laat de Dropbox-app een link maken, maakt die korter met TinyURL en geeft hem aan Pally. Iedereen met de link kan het bestand openen.
 - De privacyverklaring vertelt nu ook over TinyURL.
+- Voor ontwikkelaars: commentaren in de code, README, CLAUDE.md en de bouwronde staan nu in het Engels. Het programma zelf blijft Nederlands en Engels (zoals je gewend bent).
+- WhatsApp: nieuwe keuze "Veilig: kijken en openen" (geen typen of wissen op afstand).
+- Korte Dropbox-link: het klembord wordt niet meer leeggemaakt; je oude tekst blijft bewaard voor schermlezers.
+- Steviger: klembord-inhoud komt niet in het logboek; zoeken met te veel sterretjes hangt niet meer; een vastgelopen slot in de code wordt hersteld.
+- Handleiding, wijzigingen en privacy staan nu als Markdown (`.md`). De README legt het project uit. In het programma hoor je nog gewoon gewone tekst (geen #-tekens).
 
-Versie 0.0.0.3 (11 december 2026), testversie
+## Versie 0.0.0.3 (11 december 2026), testversie
+
 - Opdrachten via WhatsApp: blijft Pally midden in een opdracht stil, dan vraagt het programma Pally tot drie keer om verder te gaan.
 - Lukt een opdracht niet helemaal, dan vertelt het programma Pally eerlijk welke stappen mislukt zijn, zodat Pally niet zegt dat het gelukt is.
 - Het programma vindt nu ook vensters die bij een ander venster horen, zoals Opslaan als in Kladblok.
 - Het programma vraagt Pally duidelijker om de uitkomst in WhatsApp te sturen.
 - In het logboek staat nu wat Pally terugstuurt als het antwoord leeg is.
 
-Versie 0.0.0.2 (11 december 2026), testversie
+## Versie 0.0.0.2 (11 december 2026), testversie
+
 - Pally gebruikt nu alleen het nieuwe adres (api.app.pally.com). Koppelen werkt weer.
 - Opdrachten via WhatsApp en vragen op de computer werken weer: Pally neemt sinds kort hooguit 8000 tekens per bericht. Een langer bericht stuurt het programma nu in delen.
 
-Versie 0.0.0.1 (december 2026), testversie
+## Versie 0.0.0.1 (december 2026), testversie
+
 - Helemaal nieuw gemaakt in Rust: sneller en zonder extra onderdelen.
 - Met Pally praten op je computer, helemaal met het toetsenbord; antwoorden worden voorgelezen.
 - Pally kan je computer bedienen: programma's, vensters, toetsen, typen, klikken, menu's, bestanden en mappen, externe schijven en clouddiensten (Dropbox, pCloud, OneDrive, Google Drive, iCloud, Box, MEGA).

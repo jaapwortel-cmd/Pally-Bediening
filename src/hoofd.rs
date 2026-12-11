@@ -1,9 +1,9 @@
-//! [H01] Het hoofdvenster: met Pally praten, helemaal met het toetsenbord.
-//! Tab-volgorde: je vraag (Enter = versturen), Versturen, Stoppen, het gesprek (Enter = bericht helemaal lezen).
-//! Sneltoetsen: Ctrl+Alt+P (overal) = naar dit venster, Escape = Pally stoppen, F1 = handleiding,
-//! Ctrl+plus / Ctrl+min / Ctrl+0 = letters groter, kleiner, normaal.
-//! [H02] Meldingen (status) staan in een live-regio: NVDA en Verteller lezen ze voor; JAWS via spraak.rs.
-//! [H03] Pally werkt op een eigen draad; toestemming vragen gebeurt in een venster op de vensterdraad.
+//! [H01] The main window: talk with Pally, fully by keyboard.
+//! Tab order: your question (Enter = send), Send, Stop, the conversation (Enter = read the whole message).
+//! Shortcuts: Ctrl+Alt+P (everywhere) = go to this window, Escape = stop Pally, F1 = manual,
+//! Ctrl+plus / Ctrl+minus / Ctrl+0 = larger, smaller, or normal letters.
+//! [H02] Status messages sit in a live region: NVDA and Narrator read them aloud; JAWS via spraak.rs.
+//! [H03] Pally runs on its own thread; asking for permission uses a window on the UI thread.
 
 use crate::basis::{self, t};
 use crate::gesprek::{self, Gesprek, Herkomst, Keuze, Wie};
@@ -43,12 +43,12 @@ fn h(v: &AtomicIsize) -> HWND {
 }
 
 thread_local! {
-    /// De volledige tekst van elk bericht in het gesprek (de lijst laat ze ook helemaal zien).
+    /// Full text of each message in the conversation (the list also shows them in full).
     static BERICHTEN: RefCell<Vec<(Wie, String)>> = const { RefCell::new(Vec::new()) };
     static VENSTER: RefCell<Option<Venster>> = const { RefCell::new(None) };
 }
 
-// ---------------------------------------------------------------- het gesprek laten zien
+// ---------------------------------------------------------------- show the conversation
 
 fn wie_naam(w: Wie) -> String {
     match w {
@@ -59,7 +59,7 @@ fn wie_naam(w: Wie) -> String {
     }
 }
 
-/// Een bericht toevoegen aan het gesprek (op de vensterdraad).
+/// Add a message to the conversation (on the UI thread).
 fn voeg_toe(wie: Wie, tekst: &str) {
     let regel = format!("{}: {}", wie_naam(wie), tekst.replace("\r\n", " ").replace('\n', " "));
     let lijst = h(&LIJST);
@@ -76,14 +76,14 @@ fn voeg_toe(wie: Wie, tekst: &str) {
     unsafe {
         let s = HSTRING::from(regel.as_str());
         let i = SendMessageW(lijst, LB_ADDSTRING, WPARAM(0), LPARAM(s.as_ptr() as isize)).0;
-        // Zonder de focus te verplaatsen: het nieuwste bericht zichtbaar maken.
+        // Without moving focus: make the newest message visible.
         if windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() != lijst && i >= 0 {
             SendMessageW(lijst, LB_SETCURSEL, WPARAM(i as usize), LPARAM(0));
         }
     }
 }
 
-/// Vanaf elke draad: bericht in het gesprek.
+/// From any thread: show a message in the conversation.
 fn toon(wie: Wie, tekst: &str) {
     let tekst = tekst.to_string();
     let voorlezen = wie == Wie::Pally && basis::aan("voorlezen", true);
@@ -93,7 +93,7 @@ fn toon(wie: Wie, tekst: &str) {
     venster::op_ui(move || voeg_toe(wie, &tekst));
 }
 
-/// De statusregel (live-regio) zetten.
+/// Set the status line (live region).
 fn zet_status_nu(tekst: &str) {
     let s = h(&STATUS);
     venster::zet_tekst(s, tekst);
@@ -102,7 +102,7 @@ fn zet_status_nu(tekst: &str) {
     }
 }
 
-/// Vanaf elke draad: een korte melding (in de statusregel en via de schermlezer).
+/// From any thread: a short notice (in the status line and via the screen reader).
 fn meld(tekst: &str) {
     let tt = tekst.to_string();
     venster::op_ui(move || venster::zet_tekst(h(&STATUS), &tt));
@@ -114,13 +114,13 @@ fn maak_live_regio(c: HWND) {
     use windows::Win32::UI::Accessibility::{CAccPropServices, IAccPropServices, LiveSetting_Property_GUID};
     unsafe {
         if let Ok(svc) = CoCreateInstance::<_, IAccPropServices>(&CAccPropServices, None, CLSCTX_INPROC_SERVER) {
-            // 1 = Polite: voorlezen na wat de schermlezer nu zegt.
+            // 1 = Polite: speak after what the screen reader is saying now.
             let _ = svc.SetHwndProp(c, OBJID_CLIENT.0 as u32, CHILDID_SELF, LiveSetting_Property_GUID, &windows::core::VARIANT::from(1i32));
         }
     }
 }
 
-// ---------------------------------------------------------------- Pally op de achtergrond
+// ---------------------------------------------------------------- Pally in the background
 
 fn stuur_taak(t: Taak) -> bool {
     TAKEN.get().map(|m| m.lock().unwrap().send(t).is_ok()).unwrap_or(false)
@@ -133,7 +133,7 @@ fn versturen() {
         meld(&t("Typ eerst je vraag.", "Type your question first."));
         return;
     }
-    // Meekijken en foutjes gaan meteen, zonder Pally (Jaap, 7 dec 2026).
+    // Watch-along and mistake corrections run right away, without Pally (Jaap, 7 dec 2026).
     let kl = vraag.to_lowercase();
     let kl = kl.trim_end_matches(['.', '!']).trim();
     if crate::voordoen::bezig() && ["foutje", "fout", "dat was fout", "dit was fout", "mistake", "that was wrong"].contains(&kl) {
@@ -164,7 +164,7 @@ fn versturen() {
     stuur_taak(Taak::Vraag(vraag));
 }
 
-/// [H40] Na een klus met meer stappen: een kort lijstje van wat Pally op de computer deed.
+/// [H40] After a job with several steps: a short list of what Pally did on the computer.
 fn samenvatting(gedaan: &[String], melden: bool) {
     if gedaan.len() < 2 {
         return;
@@ -180,14 +180,14 @@ fn samenvatting(gedaan: &[String], melden: bool) {
     }
 }
 
-/// [H41] Noodknop (Ctrl+Alt+Escape, overal): alles meteen stoppen, ook een ander AI-programma via MCP (5 minuten niets).
+/// [H41] Emergency stop (Ctrl+Alt+Escape, everywhere): stop everything at once, including another AI program via MCP (nothing for 5 minutes).
 pub fn noodstop() {
     stop().store(true, Ordering::SeqCst);
     crate::commander::stop_alles();
     crate::mcp::stop_alles();
     crate::mcp::zet_noodstop();
     crate::extra::speel(crate::extra::Geluid::Fout);
-    basis::schrijf("Noodknop ingedrukt: alles gestopt.");
+    basis::schrijf("Emergency stop pressed: everything stopped.");
     meld(&t(
         "Noodknop: alles is gestopt. Pally, Claude en andere AI-programma's doen nu niets meer met je computer. Een nieuwe vraag mag weer.",
         "Emergency stop: everything is stopped. Pally, Claude and other AI programs now do nothing more with your computer. You may ask something new again.",
@@ -203,7 +203,7 @@ fn stoppen() {
     }
 }
 
-/// Toestemming vragen (vanaf de draad van Pally): blokkeert tot je kiest.
+/// Ask for permission (from Pally's thread): blocks until you choose.
 fn vraag_toestemming(wat: String, gevaarlijk: bool) -> Keuze {
     crate::extra::speel(crate::extra::Geluid::Vraag);
     let (tx, rx) = mpsc::channel::<Keuze>();
@@ -261,7 +261,7 @@ fn werker(rx: mpsc::Receiver<Taak>) {
     let mut recent: Vec<(String, Instant)> = vec![];
     let mut sinds: Option<chrono::DateTime<chrono::Local>> = None;
     while let Ok(taak) = rx.recv() {
-        // Het stille kijken naar WhatsApp telt niet als "bezig": dan kun je gewoon een vraag typen (die komt daarna).
+        // Quiet WhatsApp checks do not count as "busy": you can still type a question (it runs after).
         let mut echt = !matches!(taak, Taak::Kijk);
         if echt {
             BEZIG.store(true, Ordering::SeqCst);
@@ -303,7 +303,7 @@ fn werker(rx: mpsc::Receiver<Taak>) {
                         sinds = Some(nu);
                         let gelezen = gesprek::afstand_lees(&a, &mut recent);
                         if !gelezen.niet_bevestigd.is_empty() {
-                            basis::schrijf("Opdracht via WhatsApp nog niet bevestigd; Pally vraagt eerst om ja.");
+                            basis::schrijf("WhatsApp request not confirmed yet; Pally asks for yes first.");
                             let _ = pally::Pally.stuur(&gesprek::afstand_eerst_bevestigen(&gelezen.niet_bevestigd), &s, &|_| {});
                         }
                         for o in gelezen.bevestigd {
@@ -316,17 +316,17 @@ fn werker(rx: mpsc::Receiver<Taak>) {
                             crate::extra::speel(if r.is_err() { crate::extra::Geluid::Fout } else { crate::extra::Geluid::Klaar });
                             samenvatting(&gedaan, false);
                             if let Err(e) = &r {
-                                basis::schrijf(&format!("Opdracht via WhatsApp mislukt; Pally laat het je weten: {}", e));
+                                basis::schrijf(&format!("WhatsApp request failed; Pally will let you know: {}", e));
                             }
                             match pally::Pally.stuur(&gesprek::afstand_klaar(&o, &r, &gedaan), &s, &|_| {}) {
-                                Ok(Some(a)) => basis::schrijf(&format!("Uitkomst aan Pally gegeven; Pally antwoordt: {}", basis::kort(&a, 300))),
+                                Ok(Some(a)) => basis::schrijf(&format!("Result given to Pally; Pally replies: {}", basis::kort(&a, 300))),
                                 Ok(None) => {}
-                                Err(e) => basis::schrijf(&format!("Uitkomst aan Pally geven lukte niet: {}", e)),
+                                Err(e) => basis::schrijf(&format!("Giving result to Pally failed: {}", e)),
                             }
                         }
                     }
                     Ok(None) => {}
-                    Err(e) => basis::schrijf(&format!("WhatsApp-controle lukt niet: {}", e)),
+                    Err(e) => basis::schrijf(&format!("WhatsApp check failed: {}", e)),
                 }
             }
         }
@@ -347,13 +347,13 @@ fn klaar_tekst() -> String {
     }
 }
 
-/// Kijkt regelmatig (instelling afstandinterval) of er via WhatsApp iets gevraagd is.
+/// Regularly checks (setting afstandinterval) whether something was asked via WhatsApp.
 fn kijk_lus() {
     let mut volgende = Instant::now() + Duration::from_secs(15);
     let mut minuut = Instant::now();
     loop {
         std::thread::sleep(Duration::from_secs(1));
-        // Geplande opdrachten: elke 20 seconden kijken.
+        // Planned requests: check every 20 seconds.
         if minuut.elapsed() >= Duration::from_secs(20) {
             minuut = Instant::now();
             for o in crate::extra::aan_de_beurt() {
@@ -370,13 +370,13 @@ fn kijk_lus() {
     }
 }
 
-// ---------------------------------------------------------------- vensters
+// ---------------------------------------------------------------- windows
 
-/// Een tekst helemaal laten lezen (handleiding, bericht, logboek). Escape sluit.
+/// Show a full text to read (manual, message, log). Escape closes.
 pub fn toon_tekst(titel: &str, tekst: &str) {
     let ouder = h(&HOOFD);
     let v = Venster::nieuw(titel, 760, if ouder.0.is_null() { None } else { Some(ouder) }, !ouder.0.is_null(), ouder.0.is_null());
-    // Een Windows-tekstvak kent alleen \r\n als nieuwe regel.
+    // A Windows text box only accepts \r\n as a newline.
     let tekst = &tekst.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\n', "\r\n");
     let vak = v.uitleg(&t("&Tekst (lees met de pijltjes)", "&Text (read with the arrow keys)"), tekst, 22);
     let hw = v.hwnd;
@@ -433,7 +433,7 @@ fn open_bericht() {
 
 static KOPPELVENSTER: AtomicIsize = AtomicIsize::new(0);
 
-/// De code duidelijk uitspreken: cijfers als "cijfer nul", zodat O en 0, I en 1 niet door elkaar gaan.
+/// Speak the code clearly: digits as "digit zero", so O and 0, I and 1 are not mixed up.
 fn spel_code(code: &str) -> String {
     let cijfers = [t("nul", "zero"), t("een", "one"), t("twee", "two"), t("drie", "three"), t("vier", "four"), t("vijf", "five"), t("zes", "six"), t("zeven", "seven"), t("acht", "eight"), t("negen", "nine")];
     code.trim_start_matches("PALLY-")
@@ -446,7 +446,7 @@ fn spel_code(code: &str) -> String {
         .join(", ")
 }
 
-/// Het venster met de koppelcode: blijft open tot Pally de code heeft (of je stopt).
+/// The window with the link code: stays open until Pally has the code (or you stop).
 fn toon_koppelcode(code: String) {
     let oud = HWND(KOPPELVENSTER.swap(0, Ordering::SeqCst) as _);
     if !oud.0.is_null() {
@@ -492,7 +492,7 @@ fn sluit_koppelvenster() {
 
 fn koppelen() {
     if BEZIG.swap(true, Ordering::SeqCst) {
-        // Een tweede poging zou de code van de eerste ongeldig maken.
+        // A second attempt would invalidate the first code.
         meld(&t(
             "Het koppelen loopt al. Stuur de code die je hebt gekregen naar Pally; kies niet nog een keer Koppelen.",
             "Linking is already running. Send the code you got to Pally; do not choose Link again.",
@@ -541,7 +541,7 @@ fn ontkoppelen() {
     }
 }
 
-/// Het Windows-wachtwoord voor het inlogscherm bewaren (alleen nodig als je er een hebt).
+/// Save the Windows password for the sign-in screen (only needed if you have one).
 fn wachtwoord_venster() {
     if !crate::dienst::verbonden() {
         venster::melding(
@@ -645,14 +645,14 @@ fn over() {
     toon_tekst(&t("Over Pally Bediening", "About Pally Bediening"), &tekst);
 }
 
-/// Help, Logboek naar de maker sturen: een kopie op het bureaublad, de tekst op het klembord en een nieuwe mail.
+/// Help, Send log to the maker: a copy on the desktop, the text on the clipboard, and a new email.
 fn logboek_sturen() {
     let s = std::fs::read_to_string(basis::logboek_pad()).unwrap_or_default();
     if s.trim().is_empty() {
         meld(&t("Het logboek is nog leeg.", "The log is still empty."));
         return;
     }
-    // Alleen het laatste stuk op het klembord (een mail kan niet eindeloos lang zijn).
+    // Only the last part on the clipboard (an email cannot be endlessly long).
     let tekens: Vec<char> = s.chars().collect();
     let staart: String = tekens[tekens.len().saturating_sub(30000)..].iter().collect();
     let _ = crate::computer::zet_klembord(&staart);
@@ -681,11 +681,11 @@ fn mail_maker() {
 }
 
 fn handleiding() {
-    let tekst = if basis::engels() { include_str!("../Manual-English.txt") } else { include_str!("../Handleiding.txt") };
-    toon_tekst(&t("Handleiding", "Manual"), tekst.trim_start_matches('\u{feff}'));
+    let tekst = if basis::engels() { include_str!("../Manual-English.md") } else { include_str!("../Handleiding.md") };
+    toon_tekst(&t("Handleiding", "Manual"), &basis::md_naar_tekst(tekst));
 }
 
-/// Opnieuw starten (na een andere lettergrootte of taal).
+/// Restart (after a different letter size or language).
 fn herstart() {
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::process::Command::new(exe).arg("--herstart").spawn();
@@ -724,9 +724,9 @@ fn kop_kleur() -> Option<(u32, u32)> {
     }
 }
 
-// ---------------------------------------------------------------- menu's
+// ---------------------------------------------------------------- menus
 
-/// Een menuregel met een vinkje voor een instelling aan/uit.
+/// A menu item with a check mark for an on/off setting.
 fn schakel(v: &Venster, tekst: &str, sleutel: &'static str, standaard: bool, na: Option<Rc<dyn Fn(bool)>>) -> MenuItem {
     let id = Rc::new(Cell::new(0u16));
     let id2 = id.clone();
@@ -748,7 +748,7 @@ fn schakel(v: &Venster, tekst: &str, sleutel: &'static str, standaard: bool, na:
     )
 }
 
-/// Een groep menuregels waarvan er één gekozen is (vinkje).
+/// A group of menu items of which one is chosen (check mark).
 fn kies_uit(v: &Venster, sleutel: &'static str, standaard: &'static str, opties: Vec<(String, &'static str)>, na: Option<Rc<dyn Fn(&str)>>) -> Vec<MenuItem> {
     let nu = basis::lees(sleutel, standaard);
     let ids: Rc<Vec<(Rc<Cell<u16>>, &'static str)>> = Rc::new(opties.iter().map(|(_, w)| (Rc::new(Cell::new(0u16)), *w)).collect());
@@ -930,6 +930,7 @@ fn maak_menu(v: &Venster) {
                         "wijzigingen",
                         vec![
                             (t("Alleen &kijken", "Only &looking"), "lezen"),
+                            (t("&Veilig: kijken en openen (geen typen of wissen)", "&Safe: look and open (no typing or deleting)"), "veilig"),
                             (t("Ook &wijzigingen, niet gevaarlijk (aangeraden)", "Also &changes, nothing dangerous (recommended)"), "wijzigingen"),
                             (t("&Alles", "&Everything"), "alles"),
                         ],
@@ -1008,12 +1009,12 @@ fn maak_menu(v: &Venster) {
             vec![
                 item(t("&Handleiding\tF1", "&Manual\tF1"), handleiding),
                 item(t("&Wijzigingen", "&Changes"), || {
-                    let s = if basis::engels() { include_str!("../Changelog-English.txt") } else { include_str!("../Wijzigingen.txt") };
-                    toon_tekst(&t("Wijzigingen", "Changes"), s.trim_start_matches('\u{feff}'));
+                    let s = if basis::engels() { include_str!("../Changelog-English.md") } else { include_str!("../Wijzigingen.md") };
+                    toon_tekst(&t("Wijzigingen", "Changes"), &basis::md_naar_tekst(s));
                 }),
                 item(t("&Privacyverklaring", "&Privacy statement"), || {
-                    let s = if basis::engels() { include_str!("../Privacy-English.txt") } else { include_str!("../Privacyverklaring.txt") };
-                    toon_tekst(&t("Privacyverklaring", "Privacy statement"), s.trim_start_matches('\u{feff}'));
+                    let s = if basis::engels() { include_str!("../Privacy-English.md") } else { include_str!("../Privacyverklaring.md") };
+                    toon_tekst(&t("Privacyverklaring", "Privacy statement"), &basis::md_naar_tekst(s));
                 }),
                 item(t("Iemand laten &meekijken", "Let someone &help me"), || {
                     if let Err(e) = crate::extra::hulp_vragen() {
@@ -1041,7 +1042,7 @@ fn naar_achtergrond(hw: HWND) {
     }
 }
 
-/// Het venster naar voren halen, met de focus in je vraag.
+/// Bring the window to the front, with focus in your question.
 pub fn haal_terug() {
     let hw = h(&HOOFD);
     unsafe {
@@ -1072,7 +1073,7 @@ fn bij_sluiten(hw: HWND) {
     }
 }
 
-// ---------------------------------------------------------------- [H04] ballonnetjes (alleen het uiterlijk)
+// ---------------------------------------------------------------- [H04] chat bubbles (appearance only)
 
 fn ballon_breedte() -> i32 {
     let mut r = windows::Win32::Foundation::RECT::default();
@@ -1104,7 +1105,7 @@ fn meet_ballon(i: usize) -> u32 {
         let hoogte = tekst_rechthoek(dc, &format!("{}\n{}", wie_naam(wie), tekst), ballon_breedte());
         SelectObject(dc, oud);
         ReleaseDC(h(&LIJST), dc);
-        // Een regel in een lijst mag niet hoger zijn dan 255 punten; Enter opent het hele bericht.
+        // A list item may not be taller than 255 pixels; Enter opens the whole message.
         (hoogte + 26).clamp(30, 255) as u32
     }
 }
@@ -1154,7 +1155,7 @@ fn teken_ballon(d: &DRAWITEMSTRUCT) {
     }
 }
 
-/// Rechtsklik (of de toets voor het snelmenu, of Shift+F10) op het gesprek.
+/// Right-click (or the context-menu key, or Shift+F10) on the conversation.
 fn snelmenu(hwnd: HWND, lp: LPARAM) {
     unsafe {
         let m = CreatePopupMenu().unwrap_or_default();
@@ -1164,7 +1165,7 @@ fn snelmenu(hwnd: HWND, lp: LPARAM) {
         let _ = AppendMenuW(m, MF_STRING, 4, &HSTRING::from(t("Gesprek &wissen", "C&lear conversation")));
         let (mut x, mut y) = ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as i16 as i32);
         if lp.0 == -1 {
-            // Met het toetsenbord: bij het gekozen bericht.
+            // From the keyboard: at the selected message.
             let mut r = windows::Win32::Foundation::RECT::default();
             let _ = GetWindowRect(h(&LIJST), &mut r);
             x = r.left + 40;
@@ -1190,7 +1191,7 @@ fn snelmenu(hwnd: HWND, lp: LPARAM) {
     }
 }
 
-// ---------------------------------------------------------------- [U01] bijwerken
+// ---------------------------------------------------------------- [U01] updates
 
 fn zoek_update(stil: bool) {
     if !crate::bijwerken::ingesteld() {
@@ -1234,7 +1235,7 @@ fn zoek_update(stil: bool) {
     });
 }
 
-// ---------------------------------------------------------------- het venster maken
+// ---------------------------------------------------------------- create the window
 
 const TIMER_VORIG: usize = 7;
 const SNELTOETS: i32 = 1;
@@ -1242,7 +1243,7 @@ const NOODKNOP: i32 = 2;
 const KIJKMEE: i32 = 3;
 const FOUTJE: i32 = 4;
 
-// ---------------------------------------------------------------- [V06] voordoen en nadoen
+// ---------------------------------------------------------------- [V06] show-and-repeat
 
 pub fn start_meekijken() {
     match crate::voordoen::start() {
@@ -1254,7 +1255,7 @@ pub fn start_meekijken() {
     }
 }
 
-/// Stoppen met meekijken (vanaf elke draad): daarna de lijst met stappen om na te kijken en een naam te geven.
+/// Stop watching (from any thread): then show the step list to review and give a name.
 pub fn stop_meekijken() {
     let stappen = crate::voordoen::stop();
     venster::op_ui(move || bewaar_voorgedaan(stappen));
@@ -1326,7 +1327,7 @@ fn bewaar_voorgedaan(stappen: Vec<serde_json::Value>) {
     v.toon(Some(lijst));
 }
 
-/// Menu Voordoen, Voorgedaan beheren: nadoen, stappen bekijken of verwijderen.
+/// Teach menu, manage shown sequences: repeat, view steps, or delete.
 fn beheer_voorgedaan() {
     let l = crate::voordoen::alle();
     if l.is_empty() {
@@ -1359,7 +1360,7 @@ fn beheer_voorgedaan() {
                         }
                         Err(e) => {
                             crate::extra::speel(crate::extra::Geluid::Fout);
-                            basis::schrijf(&format!("Nadoen gestopt: {}", e));
+                            basis::schrijf(&format!("Repeating stopped: {}", e));
                             meld(&t("Het nadoen is gestopt. Kijk in het logboek waar het misging.", "Repeating stopped. See the log for where it went wrong."));
                         }
                     }
@@ -1419,7 +1420,7 @@ pub fn start(achtergrond: bool) {
     v.extra(Rc::new(move |hwnd: HWND, msg: u32, wp: WPARAM, _lp: LPARAM| -> Option<LRESULT> {
         match msg {
             WM_TIMER if wp.0 == TIMER_VORIG => {
-                // Het venster waar je het laatst was (buiten dit programma), voor de opdrachten van Pally.
+                // The window you were last in (outside this program), for Pally's actions.
                 let f = unsafe { GetForegroundWindow() };
                 if !f.0.is_null() && !crate::computer::is_eigen(f) && crate::computer::titel(f) != "" {
                     crate::computer::VORIG.store(f.0 as isize, Ordering::SeqCst);
@@ -1444,7 +1445,7 @@ pub fn start(achtergrond: bool) {
                 Some(LRESULT(0))
             }
             WM_SIZE => {
-                // Na een andere breedte de hoogte van de ballonnetjes opnieuw meten.
+                // After a different width, remeasure the bubble heights.
                 let l = h(&LIJST);
                 if !l.0.is_null() {
                     let n = BERICHTEN.with(|b| b.borrow().len());
@@ -1503,18 +1504,18 @@ pub fn start(achtergrond: bool) {
         use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
         let _ = SetTimer(hw, TIMER_VORIG, 400, None);
         if RegisterHotKey(hw, NOODKNOP, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x1B).is_err() {
-            basis::schrijf("Ctrl+Alt+Escape (noodknop) is al in gebruik door een ander programma.");
+            basis::schrijf("Ctrl+Alt+Escape (emergency stop) is already in use by another program.");
         }
         if RegisterHotKey(hw, KIJKMEE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'K' as u32).is_err() {
-            basis::schrijf("Ctrl+Alt+K (meekijken) is al in gebruik door een ander programma.");
+            basis::schrijf("Ctrl+Alt+K (watch me) is already in use by another program.");
         }
         if RegisterHotKey(hw, FOUTJE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x08).is_err() {
-            basis::schrijf("Ctrl+Alt+Backspace (foutje) is al in gebruik door een ander programma.");
+            basis::schrijf("Ctrl+Alt+Backspace (mistake) is already in use by another program.");
         }
         if RegisterHotKey(hw, SNELTOETS, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'P' as u32).is_err() {
-            basis::schrijf("Ctrl+Alt+P is al in gebruik door een ander programma.");
+            basis::schrijf("Ctrl+Alt+P is already in use by another program.");
         }
-        // Een tweede start (zonder beheerdersrechten) mag dit venster een opdracht sturen.
+        // A second start (without admin rights) may send a command to this window.
         let _ = ChangeWindowMessageFilterEx(hw, WM_COPYDATA, MSGFLT_ALLOW, None);
     }
     venster::bij_opdracht(Rc::new(|o: String| {
@@ -1532,7 +1533,7 @@ pub fn start(achtergrond: bool) {
     std::thread::Builder::new().name("whatsapp".into()).spawn(kijk_lus).expect("draad");
     crate::dienst::start_koppeling();
 
-    // Jaaps wens (7 dec 2026): altijd gemaximaliseerd starten, ook als het programma met Windows meestart.
+    // Jaap's wish (7 dec 2026): always start maximized, also when the program starts with Windows.
     let _ = achtergrond;
     {
         v.toon(Some(invoer));
@@ -1542,13 +1543,13 @@ pub fn start(achtergrond: bool) {
         venster::focus(invoer);
         let demo = std::env::args().any(|a| a.eq_ignore_ascii_case("--demo"));
         if !demo && !basis::aan("rondleidinggehad", false) {
-            // De eerste keer: de rondleiding (na de start, zodat het venster er al staat).
+            // First time: the tour (after start, so the window is already there).
             venster::op_ui(|| rondleiding(true));
         } else if !pally::gekoppeld() {
             spraak::zeg_zonder_log(&klaar_tekst());
         }
     }
-    // Eén keer per dag stil kijken of er een update is.
+    // Once a day, quietly check whether there is an update.
     let vandaag = chrono::Local::now().format("%Y-%m-%d").to_string();
     if basis::aan("updates", true) && basis::lees("updategezocht", "") != vandaag {
         basis::zet("updategezocht", &vandaag);
@@ -1591,9 +1592,9 @@ pub fn start(achtergrond: bool) {
     crate::mcp::stop_alles();
 }
 
-// ---------------------------------------------------------------- [H42] rondleiding
+// ---------------------------------------------------------------- [H42] tour
 
-/// Bij de eerste start (en via Help, Rondleiding): stap voor stap uitleg, met OK verder en Annuleren stoppen.
+/// On first start (and via Help, Tour): step-by-step explanation; OK continues, Cancel stops.
 pub fn rondleiding(eerste: bool) {
     use windows::core::HSTRING;
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDOK, MB_ICONINFORMATION, MB_OKCANCEL};

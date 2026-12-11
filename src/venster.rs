@@ -1,9 +1,9 @@
-﻿//! Overgenomen uit Computer Afstandsbediening (app/src/venster.rs, 0.5.1) en uitgebreid voor Pally Bediening:
-//! kleuren per thema, lettergrootte, vinkjes en submenu's in het menu, en een eigen afhandeling per venster.
+﻿//! Taken from Computer Afstandsbediening (app/src/venster.rs, 0.5.1) and extended for Pally Bediening:
+//! theme colors, font size, checkmarks and submenus in the menu, and a custom handler per window.
 //!
-//! Een klein raamwerk voor gewone Windows-vensters: echte knoppen, invulvelden, lijsten, vinkjes,
-//! groepen en menu's (Win32). Schermlezers kennen deze onderdelen goed. Tab gaat langs alles in de
-//! volgorde waarin het is toegevoegd, Enter drukt de standaardknop in, Escape sluit het venster.
+//! A small framework for ordinary Windows windows: real buttons, edit fields, lists, checkboxes,
+//! groups and menus (Win32). Screen readers know these controls well. Tab moves through everything in the
+//! order it was added, Enter presses the default button, Escape closes the window.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -43,12 +43,12 @@ struct Data {
     ouder: isize,
     modaal: bool,
     hoofd: bool,
-    // Pally Bediening: (achtergrond, tekst, vakken) als 0x00BBGGRR; None = kleuren van Windows
+    // Pally Bediening: (background, text, fields) as 0x00BBGGRR; None = Windows colors
     thema: Option<(u32, u32, u32)>,
     extra: Option<Extra>,
 }
 
-/// Een eigen afhandeling voor een venster (hoofdvenster): Some = afgehandeld.
+/// A custom message handler for a window (main window): Some = handled.
 pub type Extra = Rc<dyn Fn(HWND, u32, WPARAM, LPARAM) -> Option<LRESULT>>;
 
 thread_local! {
@@ -62,14 +62,14 @@ thread_local! {
 
 const WM_OPDRACHT: u32 = WM_APP + 2;
 
-/// Wat er gebeurt als een ander programma een opdracht stuurt (WM_COPYDATA).
+/// What happens when another program sends a command (WM_COPYDATA).
 pub fn bij_opdracht(f: Rc<dyn Fn(String)>) {
     OPDRACHT.with(|o| *o.borrow_mut() = Some(f));
 }
 
 pub const KLASSE: &str = "PallyBedieningVenster";
 
-/// Stuurt een opdracht naar een programma dat al draait. true = gelukt.
+/// Sends a command to a program that is already running. true = succeeded.
 pub fn stuur_opdracht(profiel: &str, opdracht: &str) -> bool {
     use windows::Win32::System::DataExchange::COPYDATASTRUCT as CDS;
     struct Zoek {
@@ -116,21 +116,21 @@ pub struct Letters {
     pub schaal: f32,
 }
 
-/// Een andere lettergrootte (in punten). Nieuwe vensters krijgen hem meteen; het hoofdvenster zet hem zelf opnieuw.
+/// A different font size (in points). New windows get it right away; the main window applies it again itself.
 pub fn zet_lettergrootte(pt: f32) {
     PUNTEN.with(|p| p.set(pt));
     LETTERS.with(|l| *l.borrow_mut() = None);
 }
 
-// Taken van andere draden die op de vensterdraad moeten gebeuren.
+// Tasks from other threads that must run on the window thread.
 type Taak = Box<dyn FnOnce() + Send>;
 static WACHTRIJ: Mutex<VecDeque<Taak>> = Mutex::new(VecDeque::new());
 static HOOFD: AtomicIsize = AtomicIsize::new(0);
 
-/// Wat er moet gebeuren als Windows afsluit of opnieuw opstart (één keer).
+/// What should happen when Windows shuts down or restarts (once).
 pub static BIJ_AFMELDEN: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
 
-/// Laat iets uitvoeren op de vensterdraad (veilig vanaf elke draad).
+/// Run something on the window thread (safe from any thread).
 pub fn op_ui(f: impl FnOnce() + Send + 'static) {
     WACHTRIJ.lock().unwrap().push_back(Box::new(f));
     let h = HOOFD.load(Ordering::SeqCst);
@@ -239,12 +239,12 @@ unsafe extern "system" fn venster_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
             LRESULT(0)
         }
         WM_COPYDATA => {
-            // Een opdracht van een ander programma (bijvoorbeeld Computerhulp Maatje).
+            // A command from another program (for example Computerhulp Maatje).
             let cds = &*(lparam.0 as *const COPYDATASTRUCT);
             if cds.dwData == 0x484F41 && !cds.lpData.is_null() {
                 let n = cds.cbData as usize / 2;
                 let tekst = String::from_utf16_lossy(std::slice::from_raw_parts(cds.lpData as *const u16, n));
-                // Pas na dit bericht uitvoeren, zodat het andere programma niet hoeft te wachten.
+                // Run only after this message, so the other program does not have to wait.
                 OPDRACHTEN.with(|o| o.borrow_mut().push_back(tekst));
                 let _ = PostMessageW(hwnd, WM_OPDRACHT, WPARAM(0), LPARAM(0));
                 return LRESULT(1);
@@ -346,7 +346,7 @@ unsafe extern "system" fn venster_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
             }
         }
         WM_QUERYENDSESSION => {
-            // Windows sluit af of start opnieuw op: de andere kant laten weten dat we straks terug zijn.
+            // Windows is shutting down or restarting: tell the other side that we will be back soon.
             if let Some(f) = BIJ_AFMELDEN.lock().unwrap().take() {
                 f();
             }
@@ -372,7 +372,7 @@ unsafe extern "system" fn venster_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
     }
 }
 
-/// Sluit een venster; bij een modaal venster wordt het hoofdvenster weer bruikbaar.
+/// Closes a window; for a modal window the main window becomes usable again.
 pub fn sluit_hwnd(hwnd: HWND) {
     let (modaal, ouder) = DATA.with(|d| d.borrow().get(&sleutel(hwnd)).map(|x| (x.modaal, x.ouder)).unwrap_or((false, 0)));
     unsafe {
@@ -386,7 +386,7 @@ pub fn sluit_hwnd(hwnd: HWND) {
 
 pub enum MenuItem {
     Item(String, Actie),
-    /// Een regel met een vinkje; het id komt terug zodat je het vinkje later kunt zetten (zet_menu_vinkje).
+    /// A menu item with a checkmark; the id is returned so you can set the checkmark later (zet_menu_vinkje).
     Vink(String, bool, Actie, Rc<Cell<u16>>),
     Sub(String, Vec<MenuItem>),
     Scheiding,
@@ -414,7 +414,7 @@ pub struct Venster {
 }
 
 impl Venster {
-    /// Nieuw venster (nog onzichtbaar). breedte in punten; ouder = het venster waarbij dit hoort.
+    /// New window (still invisible). width in points; ouder = the parent window this belongs to.
     pub fn nieuw(titel: &str, breedte: i32, ouder: Option<HWND>, modaal: bool, hoofd: bool) -> Venster {
         registreer_klasse();
         let l = letters();
@@ -489,7 +489,7 @@ impl Venster {
         self.px(22)
     }
 
-    /// Grote kop bovenaan.
+    /// Large heading at the top.
     pub fn kop(&self, tekst: &str) -> HWND {
         let h = self.px(36);
         let c = self.maak(w!("STATIC"), tekst, WINDOW_STYLE(0), WINDOW_EX_STYLE(0), self.o.x.get(), self.o.y.get(), self.binnen_breedte(), h, 0, letters().kop);
@@ -497,7 +497,7 @@ impl Venster {
         c
     }
 
-    /// Een gewone tekstregel (kan over meerdere regels lopen).
+    /// An ordinary text line (can wrap over multiple lines).
     pub fn label(&self, tekst: &str) -> HWND {
         let breedte = self.binnen_breedte();
         let regels = (meet(tekst, letters().gewoon) / breedte.max(1)) + 1 + tekst.matches('\n').count() as i32;
@@ -507,7 +507,7 @@ impl Venster {
         c
     }
 
-    /// Label met invulveld eronder. De schermlezer noemt het label als naam van het veld.
+    /// Label with an edit field below it. The screen reader uses the label as the field name.
     pub fn invoer(&self, label: &str, waarde: &str) -> HWND {
         self.label(label);
         let h = self.px(30);
@@ -516,7 +516,7 @@ impl Venster {
         c
     }
 
-    /// Alleen-lezen tekstvak, met Tab bereikbaar en regel voor regel te lezen met de pijltjes.
+    /// Read-only text box, reachable with Tab and readable line by line with the arrow keys.
     pub fn uitleg(&self, label: &str, tekst: &str, regels: i32) -> HWND {
         if !label.is_empty() {
             self.label(label);
@@ -538,7 +538,7 @@ impl Venster {
         c
     }
 
-    /// Groot alleen-lezen vak (bijvoorbeeld voor een code).
+    /// Large read-only box (for example for a code).
     pub fn groot_vak(&self, label: &str, tekst: &str) -> HWND {
         self.label(label);
         let h = self.px(48);
@@ -547,7 +547,7 @@ impl Venster {
         c
     }
 
-    /// Een rij knoppen. groot = de grote knoppen van het beginscherm.
+    /// A row of buttons. groot = the large buttons of the start screen.
     pub fn knoppen(&self, lijst: Vec<(&str, Actie)>, groot: bool) -> Vec<HWND> {
         let l = letters();
         let h = if groot { self.px(56) } else { self.px(34) };
@@ -594,12 +594,12 @@ impl Venster {
         c
     }
 
-    /// Lijst met label. bij_dubbel = wat er gebeurt bij dubbelklikken.
+    /// List with a label. bij_dubbel = what happens on double-click.
     pub fn lijst(&self, label: &str, regels: i32, bij_dubbel: Option<Actie>, bij_keuze: Option<Actie>) -> HWND {
         self.lijst_stijl(label, regels, bij_dubbel, bij_keuze, 0)
     }
 
-    /// Lijst met eigen tekening (LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS): de schermlezer leest nog steeds de tekst.
+    /// Owner-drawn list (LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS): the screen reader still reads the text.
     pub fn lijst_getekend(&self, label: &str, regels: i32, bij_dubbel: Option<Actie>) -> HWND {
         self.lijst_stijl(label, regels, bij_dubbel, None, (LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS) as u32)
     }
@@ -634,7 +634,7 @@ impl Venster {
         c
     }
 
-    /// Keuzelijst (uitklapbaar) met label.
+    /// Dropdown combo box with a label.
     pub fn keuze(&self, label: &str, opties: &[String], gekozen: usize, bij_keuze: Option<Actie>) -> HWND {
         self.label(label);
         let id = self.nieuw_id();
@@ -670,7 +670,7 @@ impl Venster {
         c
     }
 
-    /// Begint een groep met een kader en een titel. De schermlezer noemt de groep.
+    /// Starts a group with a frame and a title. The screen reader announces the group.
     pub fn groep(&self, titel: &str) {
         let c = self.maak(w!("BUTTON"), titel, WINDOW_STYLE(BS_GROUPBOX as u32), WINDOW_EX_STYLE(0), self.o.x.get(), self.o.y.get(), self.binnen_breedte(), self.px(40), 0, letters().gewoon);
         self.o.groepen.borrow_mut().push((c, self.o.y.get()));
@@ -701,13 +701,13 @@ impl Venster {
         });
     }
 
-    /// De knop die Enter indrukt.
+    /// The button that Enter presses.
     pub fn standaard(&self, knop: HWND) {
         let id = unsafe { GetDlgCtrlID(knop) } as u16;
         self.data(|d| d.standaard = id);
     }
 
-    /// Enter in dit veld drukt deze knop in.
+    /// Enter in this field presses this button.
     pub fn standaard_voor(&self, veld: HWND, knop: HWND) {
         let id = unsafe { GetDlgCtrlID(knop) } as u16;
         self.data(|d| {
@@ -723,7 +723,7 @@ impl Venster {
         self.data(|d| d.bij_escape = Some(a));
     }
 
-    /// Kleur van een onderdeel (achtergrond, tekst als 0x00BBGGRR). Niet bij hoog contrast.
+    /// Color of a control (background, text as 0x00BBGGRR). Not used in high contrast.
     pub fn kleur(&self, c: HWND, kleur: Option<(u32, u32)>) {
         self.data(|d| match kleur {
             Some(k) => {
@@ -782,7 +782,7 @@ impl Venster {
         }
     }
 
-    /// Kleuren voor het hele venster: achtergrond, tekst en invulvakken (0x00BBGGRR). Niet bij hoog contrast.
+    /// Colors for the whole window: background, text and edit fields (0x00BBGGRR). Not used in high contrast.
     pub fn thema(&self, kleuren: Option<(u32, u32, u32)>) {
         self.data(|d| d.thema = kleuren);
         unsafe {
@@ -790,24 +790,24 @@ impl Venster {
         }
     }
 
-    /// Een eigen afhandeling van berichten (voor het hoofdvenster).
+    /// A custom message handler (for the main window).
     pub fn extra(&self, e: Extra) {
         self.data(|d| d.extra = Some(e));
     }
 
-    /// Een nieuw id voor een onderdeel of menuregel dat je zelf maakt.
+    /// A new id for a control or menu item that you create yourself.
     pub fn id(&self) -> u16 {
         self.nieuw_id()
     }
 
-    /// Een actie bij een id (knop of menu), voor onderdelen die je zelf maakt.
+    /// An action for an id (button or menu), for controls that you create yourself.
     pub fn bij(&self, id: u16, a: Actie) {
         self.data(|d| {
             d.acties.insert(id, a);
         });
     }
 
-    /// De eerste plek voor de focus (bij het activeren van het venster).
+    /// The first place for focus (when the window is activated).
     pub fn eerste_focus(&self, c: HWND) {
         self.data(|d| {
             d.eerste = sleutel(c);
@@ -815,7 +815,7 @@ impl Venster {
         });
     }
 
-    /// Maakt het venster passend, zet het in het midden en laat het zien.
+    /// Sizes the window to fit, centers it, and shows it.
     pub fn toon(&self, focus: Option<HWND>) {
         unsafe {
             let heeft_menu = !GetMenu(self.hwnd).0.is_null();
@@ -861,7 +861,7 @@ impl Venster {
     }
 }
 
-/// Breedte van een tekst in pixels.
+/// Width of a text string in pixels.
 pub fn meet(tekst: &str, letter: HFONT) -> i32 {
     unsafe {
         let dc = GetDC(None);
@@ -875,7 +875,7 @@ pub fn meet(tekst: &str, letter: HFONT) -> i32 {
     }
 }
 
-// ---------------------------------------------------------------- hulpjes voor onderdelen
+// ---------------------------------------------------------------- helpers for controls
 
 pub fn tekst(c: HWND) -> String {
     unsafe {
@@ -888,7 +888,7 @@ pub fn tekst(c: HWND) -> String {
 
 pub fn zet_tekst(c: HWND, t: &str) {
     let nieuw = t.replace("\r\n", "\n").replace('\n', "\r\n");
-    // Zelfde tekst: niets doen (anders leest de schermlezer een statusregel steeds opnieuw voor).
+    // Same text: do nothing (otherwise the screen reader keeps reading a status line again).
     if tekst(c) == nieuw {
         return;
     }
@@ -981,7 +981,7 @@ pub fn ja_nee(ouder: HWND, tekst: &str, titel: &str) -> bool {
     unsafe { MessageBoxW(ouder, &HSTRING::from(tekst), &HSTRING::from(titel), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES }
 }
 
-/// De berichtenlus. voor = eerst kijken naar elke toets (F1, Escape, sneltoetsen); true = afgehandeld.
+/// The message loop. voor = look at each key first (F1, Escape, shortcuts); true = handled.
 pub fn lus(voor: impl Fn(&MSG, HWND) -> bool) {
     unsafe {
         let mut msg = MSG::default();
@@ -989,7 +989,7 @@ pub fn lus(voor: impl Fn(&MSG, HWND) -> bool) {
             let wortel = GetAncestor(msg.hwnd, GA_ROOT);
             if msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN {
                 if msg.message == WM_KEYDOWN && msg.wParam.0 == 0x1B {
-                    // Escape: venster sluiten (of de eigen Escape-actie).
+                    // Escape: close the window (or the custom Escape action).
                     let a = DATA.with(|d| d.borrow().get(&sleutel(wortel)).map(|x| (x.bij_escape.clone(), x.hoofd)));
                     match a {
                         Some((Some(a), _)) => {

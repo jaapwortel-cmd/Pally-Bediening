@@ -1,12 +1,12 @@
-﻿//! Alles wat Desktop Commander kan (Jaaps wens, 7 dec 2026).
-//! Desktop Commander (github.com/wonderwhy-er/DesktopCommanderMCP) is een MCP-server waarmee een AI de computer
-//! bedient. Pally Bediening kan hetzelfde, maar dan via Pally (en WhatsApp), en toegankelijk:
-//! [D01] Processen: start_process (ook "levende" sessies zoals PowerShell of Python), read_process_output,
+﻿//! Everything Desktop Commander can do (Jaap's wish, 7 Dec 2026).
+//! Desktop Commander (github.com/wonderwhy-er/DesktopCommanderMCP) is an MCP server that lets an AI control the
+//! computer. Pally Bediening can do the same, but through Pally (and WhatsApp), and accessibly:
+//! [D01] Processes: start_process (also "live" sessions such as PowerShell or Python), read_process_output,
 //!       interact_with_process, force_terminate, list_sessions, list_processes, kill_process
-//! [D02] Bestanden: read_file met offset/length, read_multiple_files, edit_block (een stukje vervangen), get_file_info
-//! [D03] Zoeken op naam of op tekst in bestanden, op de achtergrond: start_search, get_more_search_results,
+//! [D02] Files: read_file with offset/length, read_multiple_files, edit_block (replace a snippet), get_file_info
+//! [D03] Search by name or by text in files, in the background: start_search, get_more_search_results,
 //!       stop_search, list_searches
-//! [D04] Lezen van Word (.docx), Excel (.xlsx), OpenDocument (.odt, .ods), RTF en PDF (eenvoudige tekst)
+//! [D04] Reading Word (.docx), Excel (.xlsx), OpenDocument (.odt, .ods), RTF and PDF (plain text)
 
 use crate::basis::{kort, t};
 use crate::computer::{self, Actie, Gegevens, Risico, Uitkomst};
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 pub fn voeg(l: &mut Vec<Actie>) {
     use Risico::*;
     l.extend([
-        // [D01] Processen
+        // [D01] Processes
         Actie { naam: "start_process", uitleg: "Start a command-line program or shell as administrator and keep it running as a session (like powershell, cmd, python, git, winget). Returns the session pid and the first output. {\"command\": command line, \"timeout_ms\": optional wait for output, default 8000}", risico: Gevaarlijk,
             beschrijf: |g| t("Dit programma starten op de opdrachtregel, als beheerder: ", "Start this on the command line, as administrator: ") + &g.s("command"), doe: start_proces },
         Actie { naam: "interact_with_process", uitleg: "Send a line of input to a running session and get the new output. {\"pid\": number, \"input\": text, \"timeout_ms\": optional}", risico: Gevaarlijk,
@@ -35,14 +35,14 @@ pub fn voeg(l: &mut Vec<Actie>) {
             beschrijf: |_| t("Kijken welke processen draaien", "See which processes are running"), doe: |g| Ok(processen(&g.s("filter"))) },
         Actie { naam: "kill_process", uitleg: "Force a process to stop (unsaved work is lost). {\"pid\": number} or {\"name\": process name}", risico: Gevaarlijk,
             beschrijf: |g| t("Dit proces geforceerd stoppen (niet opgeslagen werk gaat verloren): ", "Force this process to stop (unsaved work is lost): ") + &if g.heeft("pid") { g.s("pid") } else { g.s("name") }, doe: stop_proces },
-        // [D02] Bestanden
+        // [D02] Files
         Actie { naam: "read_multiple_files", uitleg: "Read several files at once. {\"paths\": [\"file1\", \"file2\"]}", risico: Lezen,
             beschrijf: |g| t("Deze bestanden lezen: ", "Read these files: ") + &g.l("paths").join(", "), doe: lees_meer },
         Actie { naam: "edit_block", uitleg: "Replace an exact piece of text in a text file by new text (small, careful edits). {\"path\": file, \"old_string\": exact text now in the file, \"new_string\": new text, \"expected_replacements\": optional, default 1}. For Word documents use the word command.", risico: Wijzigen,
             beschrijf: |g| t("In het bestand ", "In the file ") + &g.s("path") + &t(" dit stukje veranderen: ", " change this piece: ") + &kort(&g.s("old_string"), 60) + " -> " + &kort(&g.s("new_string"), 60), doe: bewerk_blok },
         Actie { naam: "get_file_info", uitleg: "Size, dates, attributes and (for text) the number of lines of a file or folder. {\"path\": path}", risico: Lezen,
             beschrijf: |g| t("Gegevens van ", "Information about ") + &g.s("path"), doe: bestand_info },
-        // [D03] Zoeken
+        // [D03] Search
         Actie { naam: "start_search", uitleg: "Search in the background for files by name, or for text inside files (also inside .docx). Returns a search id and the first results. {\"folder\": where, \"pattern\": text or name to find, \"search_type\": \"files\" or \"content\", \"file_pattern\": optional like *.txt, \"ignore_case\": optional, default true}", risico: Lezen,
             beschrijf: |g| if g.s("search_type") == "content" { t("Zoeken naar de tekst ", "Search for the text ") } else { t("Zoeken naar bestanden met ", "Search for files named ") } + &format!("\"{}\"", g.s("pattern")) + &t(" in ", " in ") + &g.s("folder"), doe: start_zoeken },
         Actie { naam: "get_more_search_results", uitleg: "Get more results of a search. {\"search_id\": id, \"offset\": optional number of results to skip}", risico: Lezen,
@@ -54,7 +54,7 @@ pub fn voeg(l: &mut Vec<Actie>) {
     ]);
 }
 
-// ---------------------------------------------------------------- [D01] processen
+// ---------------------------------------------------------------- [D01] processes
 
 struct Sessie {
     kind: std::process::Child,
@@ -91,7 +91,7 @@ fn start_proces(g: &Gegevens) -> Uitkomst {
     if opdracht.is_empty() {
         return Err("No command given.".into());
     }
-    // Alles via cmd /c, zodat ook ingebouwde opdrachten werken; een losse shell (powershell, cmd, python) blijft open.
+    // Everything via cmd /c, so built-in commands work too; a bare shell (powershell, cmd, python) stays open.
     let eerste = opdracht.split(' ').next().unwrap_or("").to_lowercase();
     let rest = opdracht[eerste.len()..].trim().to_string();
     let mut c;
@@ -131,7 +131,7 @@ fn klaar_tekst(pid: u32) -> String {
     }
 }
 
-/// Wacht tot het proces klaar is, of een tijdje niets meer zegt, of de tijd om is. Geeft de nieuwe uitvoer.
+/// Wait until the process finishes, stays quiet for a while, or time runs out. Returns the new output.
 fn wacht(pid: u32, ms: i64) -> Result<String, String> {
     let ms = ms.clamp(200, 120_000) as u64;
     let buf = sessies_map().lock().unwrap().get(&pid).map(|s| s.nieuw.clone()).ok_or_else(|| format!("There is no session with pid {}. Use list_sessions.", pid))?;
@@ -327,7 +327,7 @@ fn stop_proces(g: &Gegevens) -> Uitkomst {
     Ok(s)
 }
 
-// ---------------------------------------------------------------- [D02] bestanden lezen en bewerken
+// ---------------------------------------------------------------- [D02] reading and editing files
 
 const TEKST_SOORTEN: [&str; 26] = [
     "txt", "csv", "md", "log", "json", "xml", "html", "htm", "ini", "cfg", "bat", "cmd", "ps1", "cs", "py", "js", "css", "srt", "reg", "yml", "yaml", "rs", "toml", "vtt", "m3u", "tsv",
@@ -337,7 +337,7 @@ fn is_binair(p: &Path) -> bool {
     let Ok(mut f) = std::fs::File::open(p) else { return true };
     let mut b = [0u8; 4096];
     let n = f.read(&mut b).unwrap_or(0);
-    // UTF-16 met BOM is ook tekst
+    // UTF-16 with BOM is text too
     if n >= 2 && (b[..2] == [0xFF, 0xFE] || b[..2] == [0xFE, 0xFF]) {
         return false;
     }
@@ -349,7 +349,7 @@ pub fn is_tekst(p: &Path) -> bool {
     TEKST_SOORTEN.contains(&ext.as_str()) || !is_binair(p)
 }
 
-/// Tekst lezen (UTF-8 met of zonder BOM, UTF-16, anders Windows-1252).
+/// Read text (UTF-8 with or without BOM, UTF-16, otherwise Windows-1252).
 pub fn lees_tekst(p: &Path) -> Result<String, String> {
     let b = std::fs::read(p).map_err(|e| e.to_string())?;
     Ok(decodeer(&b))
@@ -405,7 +405,7 @@ pub fn xml_tekst(s: &str) -> String {
 
 fn ontsnap(s: &str) -> String {
     let s = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'");
-    // &#123; en &#x1F;
+    // &#123; and &#x1F;
     let mut uit = String::new();
     let mut rest = s.as_str();
     while let Some(i) = rest.find("&#") {
@@ -440,7 +440,7 @@ fn lees_odt(p: &Path) -> Result<String, String> {
 }
 
 fn lees_rtf(s: &str) -> String {
-    // Eenvoudig: groepen met * overslaan, \par = nieuwe regel, \'xx = teken, \uN = unicode, andere stuurwoorden weg.
+    // Simple: skip groups with *, \par = new line, \'xx = character, \uN = unicode, drop other control words.
     let b: Vec<char> = s.chars().collect();
     let mut uit = String::new();
     let mut i = 0;
@@ -547,7 +547,7 @@ pub fn lees_bestand(pad: &str, offset: i64, lengte: i64) -> Uitkomst {
         _ if is_tekst(&p) => lees_tekst(&p)?,
         _ => return Err(format!("This is not a text file (.{}); use open_file to open it in its program.", ext)),
     };
-    // Een stuk: vanaf regel offset, lengte regels (negatief = vanaf het eind)
+    // A slice: from line offset, length in lines (negative = from the end)
     if offset != 0 || lengte > 0 {
         let regels: Vec<&str> = tekst.split('\n').collect();
         let n = regels.len() as i64;
@@ -598,14 +598,14 @@ fn bewerk_blok(g: &Gegevens) -> Uitkomst {
     let bom = ruw.starts_with(&[0xEF, 0xBB, 0xBF]);
     let utf16 = ruw.starts_with(&[0xFF, 0xFE]);
     let tekst = decodeer(&ruw);
-    // Regeleinden van het bestand aanhouden
+    // Keep the file's line endings
     if tekst.contains("\r\n") {
         oud = oud.replace("\r\n", "\n").replace('\n', "\r\n");
         nieuw = nieuw.replace("\r\n", "\n").replace('\n', "\r\n");
     }
     let aantal = tekst.matches(&oud).count();
     if aantal == 0 {
-        // Misschien alleen verschil in hoofdletters of spaties: help Pally met de beste plek.
+        // Maybe only a case or space difference: help Pally with the best spot.
         let laag = tekst.to_lowercase();
         let hint = match laag.find(&oud.trim().to_lowercase()) {
             Some(j) => format!(" A similar piece (other capitals or spaces) is at character {}: \"{}\"", j, kort(&tekst[j..], 200)),
@@ -670,7 +670,7 @@ fn bestand_info(g: &Gegevens) -> Uitkomst {
     Ok(s)
 }
 
-// ---------------------------------------------------------------- [D03] zoeken op de achtergrond
+// ---------------------------------------------------------------- [D03] background search
 
 struct Zoektocht {
     id: String,
@@ -833,7 +833,7 @@ fn zoektochten() -> String {
     if s.is_empty() { "No searches.".into() } else { s }
 }
 
-// ---------------------------------------------------------------- [D04] Excel en PDF
+// ---------------------------------------------------------------- [D04] Excel and PDF
 
 fn attr(tag: &str, naam: &str) -> Option<String> {
     let zoek = format!(" {}=\"", naam);
@@ -842,7 +842,7 @@ fn attr(tag: &str, naam: &str) -> Option<String> {
     Some(ontsnap(&tag[i..i + j]))
 }
 
-/// Excel (.xlsx): elk blad als regels met tabs tussen de cellen (cel=waarde).
+/// Excel (.xlsx): each sheet as lines with tabs between cells (cell=value).
 pub fn lees_excel(p: &Path) -> Result<String, String> {
     let f = std::fs::File::open(p).map_err(|e| e.to_string())?;
     let mut z = zip::ZipArchive::new(f).map_err(|e| format!("Not a valid Excel file: {}", e))?;
@@ -856,7 +856,7 @@ pub fn lees_excel(p: &Path) -> Result<String, String> {
     if let Some(ss) = lees("xl/sharedStrings.xml") {
         for si in ss.split("<si>").skip(1) {
             let stuk = si.split("</si>").next().unwrap_or("");
-            // Alleen de <t>-teksten (niet de uitspraak-hulp <rPh>)
+            // Only the <t> texts (not the pronunciation helper <rPh>)
             let zonder: String = stuk.split("<rPh").map(|d| d.split("</rPh>").last().unwrap_or("")).collect::<Vec<_>>().join("");
             gedeeld.push(xml_tekst(&zonder));
         }
@@ -960,8 +960,8 @@ fn pdf_tekst(s: &[u8]) -> String {
     uit
 }
 
-/// PDF: de tekst uit eenvoudige PDF's (ingepakte stromen uitpakken, tekst tussen haakjes bij Tj/TJ).
-/// Werkt niet bij gescande PDF's (alleen plaatjes) en niet altijd bij bijzondere lettertypen.
+/// PDF: text from simple PDFs (unpack compressed streams, text in parentheses for Tj/TJ).
+/// Does not work for scanned PDFs (images only) and not always for unusual fonts.
 pub fn lees_pdf(p: &Path) -> Result<String, String> {
     let b = std::fs::read(p).map_err(|e| e.to_string())?;
     let zoek = |hooiberg: &[u8], naald: &[u8], van: usize| -> Option<usize> { hooiberg.get(van..)?.windows(naald.len()).position(|w| w == naald).map(|i| i + van) };
@@ -998,7 +998,7 @@ pub fn lees_pdf(p: &Path) -> Result<String, String> {
         if !inhoud.windows(2).any(|w| w == b"Tj" || w == b"TJ") {
             continue;
         }
-        // De tekst tussen haakjes vóór Tj, en in [ ... ] TJ; T*, Td, TD en ET geven een nieuwe regel of spatie.
+        // Text in parentheses before Tj, and in [ ... ] TJ; T*, Td, TD and ET give a new line or space.
         let mut i = 0;
         let mut laatste_haak: Vec<u8> = vec![];
         let mut in_array = false;
@@ -1046,7 +1046,7 @@ pub fn lees_pdf(p: &Path) -> Result<String, String> {
                     i += 1;
                 }
                 b'-' if in_array => {
-                    // Grote negatieve afstand in een TJ-rij = spatie
+                    // Large negative spacing in a TJ array = space
                     let mut j = i + 1;
                     while j < inhoud.len() && (inhoud[j].is_ascii_digit() || inhoud[j] == b'.') {
                         j += 1;
@@ -1090,7 +1090,7 @@ pub fn lees_pdf(p: &Path) -> Result<String, String> {
             break;
         }
     }
-    // Netjes maken
+    // Clean up
     let mut schoon = String::new();
     let mut leeg = 0;
     for r in tekst.lines() {

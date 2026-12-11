@@ -1,16 +1,16 @@
-﻿//! De computer besturen.
-//! [C01] De opdrachten die Pally mag geven, met hun risico:
-//!       Lezen      = alleen kijken (vensters, scherm, bestanden lezen, systeem)
-//!       Wijzigen   = iets doen (programma starten, typen, klikken, bestanden schrijven)
-//!       Gevaarlijk = PowerShell-opdrachten, afsluiten, herstarten, afmelden
-//! [C02] Vensters: lijst, voor zetten, sluiten, kleiner en groter maken
-//! [C03] Toetsen en typen (SendInput); klikken, invullen en menu's via UI Automation (uia.rs)
-//! [C05] Programma's (alle apps uit het Startmenu, ook uit de Store) en websites (altijd Firefox, nooit Edge)
-//! [C06] Bestanden en mappen (verwijderen gaat naar de prullenbak), ook de mappen van clouddiensten
+﻿//! Control the computer.
+//! [C01] The actions Pally may give, with their risk:
+//!       Read       = look only (windows, screen, read files, system)
+//!       Change     = do something (start a program, type, click, write files)
+//!       Dangerous  = PowerShell commands, shut down, restart, sign out
+//! [C02] Windows: list, bring to front, close, minimize and maximize
+//! [C03] Keys and typing (SendInput); click, fill in and menus via UI Automation (uia.rs)
+//! [C05] Programs (all Start menu apps, including Store apps) and websites (always Firefox, never Edge)
+//! [C06] Files and folders (delete goes to the Recycle Bin), including cloud service folders
 //!       (Dropbox, pCloud, OneDrive, Google Drive, iCloud, Box)
-//! [C07] Geluid, media, klembord, systeem, PowerShell en aan/uit
-//! Het programma draait als beheerder (zoals Dragon), dus het kan ook vensters van andere beheerdersprogramma's bedienen.
-//! Alleen het beveiligde scherm van Gebruikersaccountbeheer (UAC) en het vergrendelscherm kan geen enkel programma bedienen.
+//! [C07] Sound, media, clipboard, system, PowerShell and power on/off
+//! The program runs as administrator (like Dragon), so it can also control windows of other administrator programs.
+//! Only the secure User Account Control (UAC) screen and the lock screen cannot be controlled by any program.
 
 use crate::basis::{kort, t};
 use serde_json::Value;
@@ -23,7 +23,7 @@ use windows::Win32::Foundation::{BOOL, HANDLE, HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-// ---------------------------------------------------------------- [C01] opdrachten
+// ---------------------------------------------------------------- [C01] actions
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Risico {
@@ -32,7 +32,7 @@ pub enum Risico {
     Gevaarlijk = 2,
 }
 
-/// De gegevens bij een opdracht (uit de JSON van Pally).
+/// The data for an action (from Pally's JSON).
 #[derive(Clone, Default)]
 pub struct Gegevens(pub serde_json::Map<String, Value>);
 
@@ -78,7 +78,7 @@ impl Gegevens {
     pub fn heeft(&self, naam: &str) -> bool {
         !self.s(naam).is_empty()
     }
-    /// Een lijst (["a", "b"]), of één tekst met puntkomma's of regels ertussen.
+    /// A list (["a", "b"]), or one text with semicolons or line breaks between items.
     pub fn l(&self, naam: &str) -> Vec<String> {
         match self.0.get(naam) {
             Some(Value::Array(a)) => a.iter().filter(|v| !v.is_null()).map(Gegevens::waarde).collect(),
@@ -91,16 +91,16 @@ impl Gegevens {
     }
 }
 
-/// Het resultaat voor Pally. Err = een fout die Pally moet horen.
+/// The result for Pally. Err = an error that Pally must hear.
 pub type Uitkomst = Result<String, String>;
 
 pub struct Actie {
-    /// voor Pally, bijvoorbeeld "open_program"
+    /// for Pally, for example "open_program"
     pub naam: &'static str,
-    /// voor Pally (Engels), met de gegevens
+    /// for Pally (English), with the data
     pub uitleg: &'static str,
     pub risico: Risico,
-    /// voor jou, in je eigen taal
+    /// for you, in your own language
     pub beschrijf: fn(&Gegevens) -> String,
     pub doe: fn(&Gegevens) -> Uitkomst,
 }
@@ -117,7 +117,7 @@ pub fn zoek(naam: &str) -> Option<&'static Actie> {
 fn maak() -> Vec<Actie> {
     use Risico::*;
     let mut l: Vec<Actie> = vec![
-        // ----- Kijken -----
+        // ----- Look -----
         Actie { naam: "list_windows", uitleg: "List all open windows (title and program).", risico: Lezen,
             beschrijf: |_| t("Kijken welke vensters er open zijn", "See which windows are open"), doe: |_| Ok(vensters()) },
         Actie { naam: "read_window", uitleg: "Read all controls of a window, numbered, with their values (like a screen reader). {\"window\": optional part of the title or program name; default the window the user was last in}. Use the numbers with click and set_field.", risico: Lezen,
@@ -139,7 +139,7 @@ fn maak() -> Vec<Actie> {
         Actie { naam: "wait", uitleg: "Wait a number of seconds (max 30), for example after starting a program. {\"seconds\": number}", risico: Lezen,
             beschrijf: |_| t("Even wachten", "Wait a moment"), doe: |g| { let s = g.i("seconds", 2).clamp(1, 30); std::thread::sleep(Duration::from_secs(s as u64)); Ok(format!("Waited {} s.", s)) } },
 
-        // ----- Doen -----
+        // ----- Do -----
         Actie { naam: "open_program", uitleg: "Start a program or app by name (as in the Start menu, like Word, Excel, GoldWave), or a command like notepad, calc or ms-settings:display. {\"name\": name, \"arguments\": optional}", risico: Wijzigen,
             beschrijf: |g| t("Het programma starten: ", "Start the program: ") + &g.s("name") + &if g.heeft("arguments") { format!(" {}", g.s("arguments")) } else { String::new() }, doe: |g| start_programma(&g.s("name"), &g.s("arguments")) },
         Actie { naam: "open_website", uitleg: "Open a web address in Firefox. {\"url\": address}", risico: Wijzigen,
@@ -181,7 +181,7 @@ fn maak() -> Vec<Actie> {
         Actie { naam: "delete", uitleg: "Move a file or folder to the Recycle Bin. {\"path\": path}", risico: Wijzigen,
             beschrijf: |g| t("Naar de prullenbak: ", "To the Recycle Bin: ") + &g.s("path"), doe: |g| verwijder(&g.s("path")) },
 
-        // ----- Gevaarlijk -----
+        // ----- Dangerous -----
         Actie { naam: "run_command", uitleg: "Run a PowerShell command as administrator and get its output (max 2 minutes). Only when nothing else works. {\"command\": PowerShell}", risico: Gevaarlijk,
             beschrijf: |g| t("Deze PowerShell-opdracht uitvoeren als beheerder: ", "Run this PowerShell command as administrator: ") + &g.s("command"), doe: |g| { let c = g.s("command"); if c.trim().is_empty() { return Err("No command given.".into()); } powershell(&c, &[], 120) } },
         Actie { naam: "power", uitleg: "Lock, sign out, sleep, restart or shut down the computer. {\"do\": lock|sign_out|sleep|restart|shutdown}", risico: Gevaarlijk,
@@ -189,9 +189,9 @@ fn maak() -> Vec<Actie> {
         Actie { naam: "sign_in", uitleg: "Sign in to Windows on the sign-in screen or lock screen: the program types the Windows password (or PIN) that the user saved on this computer, or just presses Enter when the account has no password. You never see the password. {}", risico: Wijzigen,
             beschrijf: |_| t("Inloggen bij Windows", "Sign in to Windows"), doe: |_| crate::dienst::log_in() },
     ];
-    // Documenten (Word, Excel, PDF, tekst), Office en GoldWave
+    // Documents (Word, Excel, PDF, text), Office and GoldWave
     crate::documenten::voeg(&mut l);
-    // Alles wat Desktop Commander kan
+    // Everything Desktop Commander can do
     crate::commander::voeg(&mut l);
     crate::extra::voeg(&mut l);
     crate::mcp::voeg(&mut l);
@@ -199,9 +199,9 @@ fn maak() -> Vec<Actie> {
     l
 }
 
-// ---------------------------------------------------------------- [C02] vensters
+// ---------------------------------------------------------------- [C02] windows
 
-/// Het venster waar jij het laatst was, buiten dit programma (bijgehouden door het hoofdvenster).
+/// The window you were last in, outside this program (tracked by the main window).
 pub static VORIG: AtomicIsize = AtomicIsize::new(0);
 
 pub fn hwnd(v: isize) -> HWND {
@@ -230,7 +230,7 @@ pub fn is_eigen(h: HWND) -> bool {
     proces_van(h) == std::process::id()
 }
 
-/// De naam van een proces (zonder .exe).
+/// The name of a process (without .exe).
 pub fn proces_naam(pid: u32) -> String {
     use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
     unsafe {
@@ -280,7 +280,7 @@ pub fn alle_vensters() -> Vec<HWND> {
     v
 }
 
-/// Zichtbare vensters met een titel die bij een ander venster horen: dialoogvensters zoals "Opslaan als".
+/// Visible windows with a title that belong to another window: dialogs such as "Save As".
 fn dialoogvensters() -> Vec<HWND> {
     unsafe extern "system" fn elk(h: HWND, l: LPARAM) -> BOOL {
         let v = &mut *(l.0 as *mut Vec<HWND>);
@@ -312,7 +312,7 @@ fn vensters() -> String {
     if s.is_empty() { "No open windows.".into() } else { s }
 }
 
-/// Het venster waar de opdracht voor is: wat voorop staat, of (als dit programma voorop staat) het vorige venster.
+/// The window the action is for: the one in front, or (if this program is in front) the previous window.
 pub fn doel() -> Option<HWND> {
     unsafe {
         let h = GetForegroundWindow();
@@ -329,7 +329,7 @@ pub fn doel() -> Option<HWND> {
 
 pub fn vind_venster(naam: &str, verplicht: bool) -> Result<HWND, String> {
     let geen = || "No window is active. Use focus_window or open_program first.".to_string();
-    // Op het inlogscherm: het venster dat daar voorop staat (het inlogscherm zelf).
+    // On the sign-in screen: the window that is in front there (the sign-in screen itself).
     if crate::gesprek::INLOGSCHERM.load(std::sync::atomic::Ordering::SeqCst) {
         let h = unsafe { GetForegroundWindow() };
         return if h.0.is_null() && verplicht { Err("The sign-in screen has no window yet. Wait a few seconds.".into()) } else { Ok(h) };
@@ -343,7 +343,7 @@ pub fn vind_venster(naam: &str, verplicht: bool) -> Result<HWND, String> {
     }
     let z = naam.trim().to_lowercase();
     let mut beste = (0, HWND::default());
-    // Ook vensters die bij een ander venster horen (zoals "Opslaan als" van Kladblok), 11 dec 2026.
+    // Also windows that belong to another window (such as Notepad's "Save As"), 11 Dec 2026.
     for h in alle_vensters().into_iter().chain(dialoogvensters()) {
         let tt = titel(h).to_lowercase();
         let p = proces_naam(proces_van(h)).to_lowercase();
@@ -457,7 +457,7 @@ fn venster_doe(g: &Gegevens) -> Uitkomst {
     }
 }
 
-// ---------------------------------------------------------------- [C03] toetsen en typen
+// ---------------------------------------------------------------- [C03] keys and typing
 
 fn toets_naam(s: &str) -> Option<u16> {
     let s = s.to_lowercase();
@@ -530,7 +530,7 @@ fn toets_naam(s: &str) -> Option<u16> {
     })
 }
 
-/// "ctrl+shift+s" -> lijst virtuele toetsen. None als een naam onbekend is.
+/// "ctrl+shift+s" -> list of virtual keys. None if a name is unknown.
 pub fn lees_combinatie(c: &str) -> Option<Vec<u16>> {
     let mut uit = vec![];
     for deel in c.split('+') {
@@ -600,7 +600,7 @@ pub fn druk_combinatie(combi: &[u16]) {
     std::thread::sleep(Duration::from_millis(60));
 }
 
-/// Toetsen indrukken zoals "ctrl+n" of "alt+e s" (zonder venster te kiezen).
+/// Press keys such as "ctrl+n" or "alt+e s" (without choosing a window).
 pub fn druk(toetsen: &str) -> Result<(), String> {
     for c in lees_toetsen(toetsen)? {
         druk_combinatie(&c);
@@ -621,13 +621,13 @@ fn voorop_titel() -> String {
     titel(unsafe { GetForegroundWindow() })
 }
 
-/// Staat het vergrendelscherm of een beheerdersvraag voor? Dan kan alleen het hulpje van de service daar toetsen geven.
+/// Is the lock screen or an administrator prompt in front? Then only the service helper can send keys there.
 fn via_dienst() -> bool {
     !crate::gesprek::INLOGSCHERM.load(std::sync::atomic::Ordering::SeqCst) && crate::dienst::verbonden() && crate::dienst::beveiligd_scherm()
 }
 
-/// [C09] Staat er een beheerdersvraag van Windows (UAC) open? Die mag Pally alleen beantwoorden als de gebruiker
-/// dat zelf heeft aangezet (instelling "beheerdersvragen"). Anders kan iets op afstand zichzelf beheerdersrechten geven.
+/// [C09] Is a Windows administrator prompt (UAC) open? Pally may answer it only if the user
+/// has turned that on (setting "beheerdersvragen"). Otherwise something remote could grant itself admin rights.
 pub fn uac_open() -> bool {
     crate::spraak::proces_draait("consent.exe")
 }
@@ -703,7 +703,7 @@ pub fn typ_tekst(tekst: &str) {
     std::thread::sleep(Duration::from_millis(100));
 }
 
-/// Met de muis klikken op een plek op het scherm.
+/// Click with the mouse on a spot on the screen.
 pub fn muisklik(x: i32, y: i32) {
     unsafe {
         let _ = SetCursorPos(x, y);
@@ -713,16 +713,16 @@ pub fn muisklik(x: i32, y: i32) {
     }
 }
 
-// ---------------------------------------------------------------- [C05] programma's en websites
+// ---------------------------------------------------------------- [C05] programs and websites
 
 #[derive(Clone)]
 pub struct App {
     pub naam: String,
-    /// AppUserModelID of pad, voor shell:AppsFolder\...
+    /// AppUserModelID or path, for shell:AppsFolder\...
     pub id: String,
 }
 
-/// Alle apps van het Startmenu (ook Store-apps), via de map shell:AppsFolder (op een eigen STA-draad).
+/// All Start menu apps (including Store apps), via the shell:AppsFolder folder (on its own STA thread).
 pub fn apps() -> Vec<App> {
     let d = std::thread::spawn(|| unsafe { apps_nu() });
     d.join().unwrap_or_default()
@@ -784,7 +784,7 @@ fn programmas(filter: &str) -> Uitkomst {
     Ok(s)
 }
 
-/// De beste app bij een naam (exact, begint met, bevat), of None.
+/// The best app for a name (exact, starts with, contains), or None.
 pub fn vind_app(naam: &str) -> Option<(App, i32)> {
     let z = naam.trim().to_lowercase();
     let mut beste: Option<(App, i32)> = None;
@@ -813,7 +813,7 @@ pub fn vind_app(naam: &str) -> Option<(App, i32)> {
     beste
 }
 
-/// Starten via de Windows-shell (zoals dubbelklikken). Ook voor apps: "shell:AppsFolder\<id>".
+/// Start via the Windows shell (like double-clicking). Also for apps: "shell:AppsFolder\<id>".
 pub fn shell_start(bestand: &str, argumenten: &str) -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
     let r = unsafe {
@@ -841,7 +841,7 @@ pub fn start_programma(naam: &str, argumenten: &str) -> Uitkomst {
     if naam.is_empty() {
         return Err("No program name given.".into());
     }
-    // Eerst de apps van het Startmenu, op naam.
+    // First the Start menu apps, by name.
     if !naam.contains('\\') && !naam.contains(':') {
         if let Some((a, score)) = vind_app(naam) {
             if score >= 2 || !lijkt_op_opdracht(naam) {
@@ -856,13 +856,13 @@ pub fn start_programma(naam: &str, argumenten: &str) -> Uitkomst {
             }
         }
     }
-    // Anders: een opdracht of pad (notepad, calc, ms-settings:display, C:\...\x.exe)
+    // Otherwise: a command or path (notepad, calc, ms-settings:display, C:\...\x.exe)
     let uitgebreid = vervang_omgeving(naam);
     shell_start(&uitgebreid, argumenten).map_err(|e| format!("{} Use list_programs to see the exact names.", e))?;
     Ok(format!("Started {}{}.", naam, if argumenten.is_empty() { String::new() } else { format!(" {}", argumenten) }))
 }
 
-/// %VARIABELE% in een tekst vervangen.
+/// Replace %VARIABLE% in a text.
 pub fn vervang_omgeving(s: &str) -> String {
     let mut uit = String::new();
     let mut rest = s;
@@ -912,7 +912,7 @@ pub fn register_tekst(hoofd: windows::Win32::System::Registry::HKEY, sleutel: &s
     Some(String::from_utf16_lossy(&b[..n]).trim_end_matches('\0').to_string())
 }
 
-/// Firefox zoeken (Jaap wil geen Edge).
+/// Find Firefox (Jaap does not want Edge).
 pub fn firefox() -> Option<PathBuf> {
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     for h in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
@@ -965,13 +965,13 @@ fn open_bestand(p: &str, programma: &str) -> Uitkomst {
         shell_start(&ps, "")?;
         return Ok(format!("Opened: {}", ps));
     }
-    // Met een gekozen programma: het pad van het programma zoeken (exe in het Startmenu, of bekende plekken).
+    // With a chosen program: find the program path (exe in the Start menu, or known places).
     let exe = vind_exe(programma).ok_or_else(|| format!("Program \"{}\" not found. Use list_programs, or open_program and then the program's Open dialog.", programma))?;
     shell_start(&exe.display().to_string(), &format!("\"{}\"", ps))?;
     Ok(format!("Opened {} with {}.", ps, exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()))
 }
 
-/// De exe van een programma zoeken: App Paths in het register, het Startmenu, Program Files.
+/// Find a program's exe: App Paths in the registry, the Start menu, Program Files.
 pub fn vind_exe(naam: &str) -> Option<PathBuf> {
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     let naam = naam.trim();
@@ -1015,7 +1015,7 @@ pub fn vind_exe(naam: &str) -> Option<PathBuf> {
     None
 }
 
-// ---------------------------------------------------------------- [C06] bestanden en mappen
+// ---------------------------------------------------------------- [C06] files and folders
 
 fn bekende_map_windows(id: &windows::core::GUID) -> Option<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
@@ -1042,7 +1042,7 @@ fn volume_naam(stam: &str) -> String {
     String::from_utf16_lossy(&naam[..n])
 }
 
-/// De eerste schijf van een soort die klaar is (2 = USB-stick of kaart, 3 = vaste of externe schijf, niet die van Windows).
+/// The first ready drive of a type (2 = USB stick or card, 3 = fixed or external disk, not the Windows one).
 fn schijf_van_soort(soort: u32) -> Option<PathBuf> {
     use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW};
     let systeem = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()).to_uppercase();
@@ -1063,11 +1063,11 @@ pub fn stations() -> Vec<String> {
     String::from_utf16_lossy(&b[..n.min(b.len())]).split('\0').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect()
 }
 
-/// De mappen van clouddiensten op deze computer (naam, map). Alleen wat er echt is.
+/// The cloud service folders on this computer (name, folder). Only what really exists.
 pub fn cloudmappen() -> Vec<(&'static str, PathBuf)> {
     let mut uit: Vec<(&'static str, PathBuf)> = vec![];
     let th = thuis();
-    // Dropbox: info.json zegt waar de map staat
+    // Dropbox: info.json says where the folder is
     let mut dropbox: Option<PathBuf> = None;
     for basis in ["APPDATA", "LOCALAPPDATA"] {
         if let Ok(m) = std::env::var(basis) {
@@ -1097,7 +1097,7 @@ pub fn cloudmappen() -> Vec<(&'static str, PathBuf)> {
             }
         }
     }
-    // pCloud Drive en Google Drive: een eigen station (meestal P: en G:), te herkennen aan de naam
+    // pCloud Drive and Google Drive: their own drive letter (usually P: and G:), recognized by the name
     for st in stations() {
         let naam = volume_naam(&st).to_lowercase();
         if naam.contains("pcloud") {
@@ -1143,7 +1143,7 @@ pub fn bekende_map(naam: &str) -> Option<PathBuf> {
         "usb" | "usb-stick" | "usbstick" | "usb stick" | "stick" | "geheugenstick" | "memory stick" | "flash drive" => schijf_van_soort(2),
         "externe schijf" | "externe harde schijf" | "external disk" | "external drive" | "external hard disk" => schijf_van_soort(2).or_else(|| schijf_van_soort(3)),
         _ => {
-            // De naam van een schijf (bijvoorbeeld KINGSTON of Mijn stick)
+            // The name of a drive (for example KINGSTON or My stick)
             if let Some(st) = stations().into_iter().find(|st| !volume_naam(st).is_empty() && volume_naam(st).to_lowercase() == n) {
                 return Some(PathBuf::from(st));
             }
@@ -1164,7 +1164,7 @@ fn verkenner(p: &str) -> Uitkomst {
     Ok(format!("File Explorer opened at {}{}", p.display(), if p.is_dir() { "" } else { " (file selected)" }))
 }
 
-/// Alle schijven, met naam, soort en vrije ruimte (ook externe schijven en USB-sticks).
+/// All drives, with name, type and free space (including external disks and USB sticks).
 pub fn schijven() -> String {
     use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW};
     let systeem = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()).to_uppercase();
@@ -1212,7 +1212,7 @@ pub fn bekende_mappen() -> String {
     s
 }
 
-/// Een pad: omgevingsvariabelen, ~ en bekende mappen (Bureaublad, Documenten, Dropbox, pCloud, ...). Anders vanuit je eigen map.
+/// A path: environment variables, ~ and known folders (Desktop, Documents, Dropbox, pCloud, ...). Otherwise from your own folder.
 pub fn pad(p: &str) -> Result<PathBuf, String> {
     let p = vervang_omgeving(p.trim().trim_matches('"'));
     if p.is_empty() {
@@ -1236,7 +1236,7 @@ pub fn pad(p: &str) -> Result<PathBuf, String> {
             None => th.join(&p),
         };
     }
-    // Netjes maken: . en .. weghalen
+    // Clean up: remove . and ..
     let mut uit = PathBuf::new();
     for c in pb.components() {
         match c {
@@ -1272,19 +1272,29 @@ pub fn tijd(t: std::io::Result<std::time::SystemTime>) -> String {
     t.ok().map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default()
 }
 
-/// Een eenvoudig patroon met * en ? (hoofdletters maken niet uit).
+/// A simple pattern with * and ? (case does not matter).
+/// Limits length and stars so a pathological pattern cannot hang the program.
 pub fn past(naam: &str, patroon: &str) -> bool {
-    fn p(n: &[char], q: &[char]) -> bool {
+    if naam.len() > 1000 || patroon.len() > 200 {
+        return false;
+    }
+    if patroon.chars().filter(|c| *c == '*').count() > 8 {
+        return false;
+    }
+    fn p(n: &[char], q: &[char], diepte: usize) -> bool {
+        if diepte > 64 {
+            return false;
+        }
         match q.first() {
             None => n.is_empty(),
-            Some('*') => (0..=n.len()).any(|i| p(&n[i..], &q[1..])),
-            Some('?') => !n.is_empty() && p(&n[1..], &q[1..]),
-            Some(c) => !n.is_empty() && n[0] == *c && p(&n[1..], &q[1..]),
+            Some('*') => (0..=n.len()).any(|i| p(&n[i..], &q[1..], diepte + 1)),
+            Some('?') => !n.is_empty() && p(&n[1..], &q[1..], diepte + 1),
+            Some(c) => !n.is_empty() && n[0] == *c && p(&n[1..], &q[1..], diepte + 1),
         }
     }
     let n: Vec<char> = naam.to_lowercase().chars().collect();
     let q: Vec<char> = patroon.to_lowercase().chars().collect();
-    p(&n, &q)
+    p(&n, &q, 0)
 }
 
 fn bestanden(map: &str, patroon: &str) -> Uitkomst {
@@ -1438,7 +1448,7 @@ fn kopieer(van: &str, naar: &str, verplaats: bool) -> Uitkomst {
     Ok(format!("{} {}", if verplaats { "Moved to" } else { "Copied to" }, b.display()))
 }
 
-/// Naar de prullenbak (voor ongedaan maken), zonder de controles van verwijder.
+/// To the Recycle Bin (for undo), without the checks of delete.
 pub fn naar_prullenbak(p: &Path) -> Result<(), String> {
     use windows::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
     let mut van: Vec<u16> = p.display().to_string().encode_utf16().collect();
@@ -1496,7 +1506,7 @@ fn verwijder(p: &str) -> Uitkomst {
     Ok(format!("Moved to the Recycle Bin: {}", s))
 }
 
-// ---------------------------------------------------------------- [C07] geluid, media, klembord, systeem, PowerShell, aan/uit
+// ---------------------------------------------------------------- [C07] sound, media, clipboard, system, PowerShell, power
 
 fn volume(g: &Gegevens) -> Uitkomst {
     let doe = g.s("do").to_lowercase();
@@ -1646,7 +1656,7 @@ pub fn windows_naam() -> String {
     format!("{} {} (build {})", naam, register_tekst(HKEY_LOCAL_MACHINE, k, "DisplayVersion").unwrap_or_default(), bouw)
 }
 
-/// Een PowerShell-opdracht uitvoeren (onzichtbaar), met eigen omgevingsvariabelen. Geeft de uitvoer.
+/// Run a PowerShell command (hidden), with custom environment variables. Returns the output.
 pub fn powershell(opdracht: &str, omgeving: &[(&str, &str)], seconden: u64) -> Uitkomst {
     use base64::Engine;
     use std::io::Read;

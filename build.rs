@@ -1,5 +1,5 @@
 fn main() {
-    // Pictogram en manifest (moderne Windows-stijl en scherpe letters op elk scherm).
+    // Icon and manifest (modern Windows style and sharp text on every screen).
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_resource::compile("app.rc", embed_resource::NONE);
     }

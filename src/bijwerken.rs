@@ -1,17 +1,17 @@
-//! [U01] Bijwerken via Dropbox (zoals Jaaps andere programma's).
-//! In de Dropbox-map staan PallyBediening.exe (ondertekend met Jaaps certificaat) en versie.txt (bijvoorbeeld 0.0.0.2).
-//! Het programma haalt de map als zip (dl=1), vergelijkt de versie, en controleert de handtekening van de nieuwe exe:
-//! die moet heel zijn (WinVerifyTrust) en van Jaaps certificaat komen (SHA1-vingerafdruk hieronder). Anders: niet bijwerken.
-//! Daarna: huidige exe wordt .vorige, de nieuwe komt ervoor in de plaats, en het programma start opnieuw.
+//! [U01] Updating via Dropbox (like Jaap's other programs).
+//! The Dropbox folder contains PallyBediening.exe (signed with Jaap's certificate) and versie.txt (for example 0.0.0.2).
+//! The program downloads the folder as a zip (dl=1), compares the version, and checks the signature of the new exe:
+//! it must be intact (WinVerifyTrust) and come from Jaap's certificate (SHA1 fingerprint below). Otherwise: do not update.
+//! Then: the current exe becomes .vorige, the new one takes its place, and the program restarts.
 
 use crate::basis::{self, t};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// De gedeelde Dropbox-map met updates: "Pally Bediening Update" in "/Updates van mijn programma's" (link van Jaap, 7 dec 2026).
+/// The shared Dropbox folder with updates: "Pally Bediening Update" in "/Updates van mijn programma's" (link from Jaap, 7 Dec 2026).
 pub const UPDATE_ADRES: &str = "https://www.dropbox.com/scl/fo/gsa8rt2nws5uahpzs1azj/AFaHc7MaXLIamy8qDO2HcL4?rlkey=3fg3tz2hbfmqqvcrfq8lumhic&dl=0";
 
-/// SHA1-vingerafdruk van Jaaps certificaat "CN=Jaap Wortel".
+/// SHA1 fingerprint of Jaap's certificate "CN=Jaap Wortel".
 const JAAP_SHA1: [u8; 20] = [0x5E, 0x93, 0x31, 0xC6, 0x8A, 0x1C, 0xD3, 0xA2, 0x98, 0x16, 0x74, 0x78, 0xAF, 0x06, 0xCE, 0x82, 0xF4, 0x19, 0x5A, 0xE1];
 
 pub fn ingesteld() -> bool {
@@ -28,7 +28,7 @@ fn als_download(url: &str) -> String {
     }
 }
 
-/// Versie als getallen, voor het vergelijken.
+/// Version as numbers, for comparing.
 pub fn getallen(v: &str) -> Vec<u32> {
     v.trim().split('.').map(|d| d.trim().parse().unwrap_or(0)).collect()
 }
@@ -47,22 +47,22 @@ pub struct Update {
     exe: Vec<u8>,
 }
 
-/// Kijkt of er een nieuwere versie is. Ok(None) = je hebt de nieuwste.
+/// Looks for a newer version. Ok(None) = you already have the newest.
 pub fn zoek() -> Result<Option<Update>, String> {
     if !ingesteld() {
         return Err(t("Er is nog geen plek voor updates ingesteld.", "No place for updates has been set up yet."));
     }
     let mut r = crate::pally::agent().get(&als_download(UPDATE_ADRES)).call().map_err(|e| {
-        basis::fout("update ophalen", e);
+        basis::fout("fetching update", e);
         t("De update kan niet worden opgehaald. Werkt je internet?", "The update cannot be downloaded. Is your internet working?")
     })?;
     if r.status().as_u16() >= 300 {
-        basis::fout("update ophalen", r.status());
+        basis::fout("fetching update", r.status());
         return Err(t("De plek voor updates is niet bereikbaar. Probeer het later nog eens.", "The update location cannot be reached. Please try again later."));
     }
     let zip = r.body_mut().with_config().limit(200 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())?;
     let mut archief = zip::ZipArchive::new(std::io::Cursor::new(zip)).map_err(|e| {
-        basis::fout("update uitpakken", e);
+        basis::fout("unpacking update", e);
         t("De update is niet goed binnengekomen. Probeer het later nog eens.", "The update did not arrive correctly. Please try again later.")
     })?;
     let mut versie = String::new();
@@ -97,7 +97,7 @@ pub fn zoek() -> Result<Option<Update>, String> {
     Ok(Some(Update { versie, wijzigingen: wijzigingen.trim_start_matches('\u{feff}').to_string(), exe }))
 }
 
-/// Is dit bestand ondertekend met Jaaps certificaat, en is het onderweg niet veranderd?
+/// Is this file signed with Jaap's certificate, and was it not changed in transit?
 pub fn handtekening_goed(pad: &Path) -> Result<(), String> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Foundation::HANDLE;
@@ -116,7 +116,7 @@ pub fn handtekening_goed(pad: &Path) -> Result<(), String> {
     data.Anonymous.pFile = &mut bestand;
     let mut actie = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     let r = unsafe { WinVerifyTrust(windows::Win32::Foundation::HWND(-1isize as _), &mut actie, &mut data as *mut _ as *mut _) } as u32;
-    // 0 = vertrouwd; 0x800B0109 = zelfgemaakt certificaat (niet bij Windows bekend), maar de handtekening klopt wel.
+    // 0 = trusted; 0x800B0109 = self-signed certificate (not known to Windows), but the signature itself is valid.
     let mut uitkomst = match r {
         0 | 0x800B_0109 | 0x800B_010A => Ok(()),
         0x800B_0100 => Err("not signed"),
@@ -146,12 +146,12 @@ pub fn handtekening_goed(pad: &Path) -> Result<(), String> {
     }
     let _ = HANDLE::default();
     uitkomst.map_err(|e| {
-        basis::fout("handtekening van de update", e);
+        basis::fout("update signature", e);
         t("De update is niet echt van de maker, of is onderweg veranderd. Hij wordt NIET geïnstalleerd.", "The update is not really from the maker, or was changed on the way. It will NOT be installed.")
     })
 }
 
-/// Installeert de update en start opnieuw. Ok = het programma moet nu afsluiten.
+/// Installs the update and restarts. Ok = the program should now quit.
 pub fn installeer(u: &Update) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let nieuw: PathBuf = exe.with_extension("nieuw.exe");
@@ -167,8 +167,8 @@ pub fn installeer(u: &Update) -> Result<(), String> {
         let _ = std::fs::rename(&vorige, &exe);
         return Err(format!("{}{}", t("Het programma kan niet worden vervangen: ", "The program cannot be replaced: "), e));
     }
-    basis::schrijf(&format!("Bijgewerkt van {} naar {}.", basis::VERSIE, u.versie));
-    // De service voor het inlogscherm ook bijwerken (één Windows-vraag).
+    basis::schrijf(&format!("Updated from {} to {}.", basis::VERSIE, u.versie));
+    // Also update the service for the sign-in screen (one Windows prompt).
     if crate::dienst::geinstalleerd() {
         let _ = crate::beheer::als_beheerder("--installeer-dienst");
     }

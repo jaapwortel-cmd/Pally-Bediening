@@ -1,21 +1,30 @@
-﻿Changes in Pally Bediening
+# Changes in Pally Bediening
 
-Version 0.0.0.4 (11 December 2026), test version
+## Version 0.0.0.4 (11 December 2026), test version
+
 - New: make a short link to a file or folder in your Dropbox. For example, ask through WhatsApp: find the file report.pdf and send Marie a link. Pally Bediening finds the file, lets the Dropbox app make a link, makes it shorter with TinyURL and gives it to Pally. Anyone with the link can open the file.
 - The privacy statement now also mentions TinyURL.
+- For developers: code comments, README, CLAUDE.md and the build workflow are now in English. The program itself stays Dutch and English as before.
+- WhatsApp: new choice "Safe: look and open" (no typing or deleting from a distance).
+- Short Dropbox link: the clipboard is no longer cleared first; your old text is kept for screen readers.
+- More robust: clipboard contents are not logged; a search with too many stars no longer hangs; a poisoned lock in the code is recovered.
+- Manual, changelog and privacy are now Markdown (`.md`). The README explains the project. In the program you still hear plain text (no "#" characters).
 
-Version 0.0.0.3 (11 December 2026), test version
+## Version 0.0.0.3 (11 December 2026), test version
+
 - Requests through WhatsApp: if Pally goes quiet in the middle of a task, the program asks Pally up to three times to continue.
 - If a task does not fully work, the program tells Pally honestly which steps failed, so Pally does not say it worked.
 - The program now also finds windows that belong to another window, such as Save As in Notepad.
 - The program asks Pally more clearly to send the result in WhatsApp.
 - The log now shows what Pally sends back when the answer is empty.
 
-Version 0.0.0.2 (11 December 2026), test version
+## Version 0.0.0.2 (11 December 2026), test version
+
 - Pally now only uses the new address (api.app.pally.com). Linking works again.
 - Requests through WhatsApp and questions on the computer work again: Pally now accepts at most 8,000 characters per message. The program now sends a longer message in parts.
 
-Version 0.0.0.1 (December 2026), test version
+## Version 0.0.0.1 (December 2026), test version
+
 - Completely rebuilt in Rust: faster and without extra components.
 - Talk with Pally on your computer, entirely with the keyboard; answers are read aloud.
 - Pally can operate your computer: programs, windows, keys, typing, clicking, menus, files and folders, external disks and cloud services (Dropbox, pCloud, OneDrive, Google Drive, iCloud, Box, MEGA).

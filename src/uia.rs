@@ -1,7 +1,7 @@
-﻿//! [C04] Het scherm lezen en bedienen met UI Automation, zoals een schermlezer dat doet:
-//! alle onderdelen van een venster, genummerd; klikken, invullen en menu's kiezen op naam of nummer.
-//! UI Automation draait op een eigen draad. Reageert een programma niet, dan wacht Pally Bediening niet eeuwig:
-//! na de tijdslimiet komt er een nieuwe draad (de oude mag blijven hangen).
+﻿//! [C04] Read and control the screen with UI Automation, the way a screen reader does:
+//! every control in a window, numbered; click, fill in, and choose menus by name or number.
+//! UI Automation runs on its own thread. If a program stops responding, Pally Bediening does not wait forever:
+//! after the time limit a new thread is started (the old one may stay stuck).
 
 use crate::basis::kort;
 use crate::computer::{self, Gegevens, Uitkomst};
@@ -44,7 +44,7 @@ fn werker() -> mpsc::Sender<Taak> {
     tx
 }
 
-/// Voer iets uit op de UIA-draad, met een tijdslimiet.
+/// Run something on the UIA thread, with a time limit.
 fn met_limiet<T: Send + 'static>(seconden: u64, wat: &str, f: impl FnOnce(&mut Staat) -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let (tx, rx) = mpsc::channel();
     let taak: Taak = Box::new(move |st| {
@@ -196,7 +196,7 @@ pub fn onderdeel_naam(g: &Gegevens) -> String {
     format!("\"{}\"", g.s("name"))
 }
 
-/// Namen netjes maken: & weg, sneltoets na een tab weg, ... weg, kleine letters.
+/// Clean up names: strip &, strip accelerator after a tab, strip ..., lowercase.
 fn schoon(s: &str) -> String {
     let s = s.split('\t').next().unwrap_or("");
     s.replace('&', "").replace("...", "").replace('…', "").trim().to_lowercase()
@@ -259,7 +259,7 @@ unsafe fn vind_onderdeel(st: &Staat, id: i64, naam_z: &str, h: HWND, venster_geg
     zoek_op_naam(st, &wortel, naam_z, None)?.ok_or_else(|| format!("No control named \"{}\" found. Use read_window to see the controls.", naam_z))
 }
 
-/// Een onderdeel bedienen: knop indrukken, vinkje, kiezen, open/dicht, anders met de muis.
+/// Operate a control: press a button, toggle, select, open/close, otherwise use the mouse.
 unsafe fn activeer(e: &IUIAutomationElement, h: HWND) -> Result<String, String> {
     if let Some(p) = patroon::<IUIAutomationInvokePattern>(e, UIA_InvokePatternId) {
         p.Invoke().map_err(|e| e.to_string())?;
@@ -282,7 +282,7 @@ unsafe fn activeer(e: &IUIAutomationElement, h: HWND) -> Result<String, String> 
         p.Expand().map_err(|e| e.to_string())?;
         return Ok("opened".into());
     }
-    // Geen patroon: dan echt klikken met de muis, midden op het onderdeel.
+    // No pattern: then really click with the mouse, in the middle of the control.
     computer::zet_voor(h);
     let mut pt = POINT::default();
     let ok = e.GetClickablePoint(&mut pt).map(|b| b.as_bool()).unwrap_or(false);
@@ -312,7 +312,7 @@ pub fn klik(g: &Gegevens) -> Uitkomst {
     Ok(format!("{} Window now in front: {}", r, computer::titel(unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() })))
 }
 
-/// Invullen; geeft true als het met SetValue lukte, anders is de focus gezet en moet er getypt worden.
+/// Fill in; returns true if SetValue succeeded, otherwise focus was set and typing is needed.
 fn vul_in_nu(h: HWND, id: i64, naam_z: String, gegeven: bool, tekst: String) -> Result<(String, bool), String> {
     let hv = h.0 as isize;
     met_limiet(20, "Filling in", move |st| unsafe {
@@ -336,7 +336,7 @@ pub fn vul_in(g: &Gegevens) -> Uitkomst {
     if gelukt {
         return Ok(format!("Filled in \"{}\".", n));
     }
-    // Anders: focus erop (is al gebeurd), alles selecteren en typen.
+    // Otherwise: focus is already set; select all and type.
     computer::zet_voor(h);
     std::thread::sleep(Duration::from_millis(150));
     computer::druk_combinatie(&[0x11, b'A' as u16]);
@@ -344,7 +344,7 @@ pub fn vul_in(g: &Gegevens) -> Uitkomst {
     Ok(format!("Typed into \"{}\".", n))
 }
 
-/// Alle regels van een menu in de menubalk lezen (bijvoorbeeld Window in GoldWave), daarna het menu weer dicht.
+/// Read all items of a menu on the menu bar (for example Window in GoldWave), then close the menu again.
 pub fn menu_regels(h: HWND, boven: &str) -> Result<Vec<String>, String> {
     menu_pad(h, &[boven.to_string()])?;
     std::thread::sleep(Duration::from_millis(300));
@@ -374,7 +374,7 @@ pub fn menu_regels(h: HWND, boven: &str) -> Result<Vec<String>, String> {
     r
 }
 
-/// In een keuzelijst (combobox) op naam de regel kiezen waarin `bevat` staat, bijvoorbeeld "Save as type" -> "wav".
+/// In a drop-down list (combobox) by name, choose the item that contains `bevat`, for example "Save as type" -> "wav".
 pub fn kies_in_lijst(h: HWND, namen: &[&str], bevat: &[&str]) -> Result<String, String> {
     let hv = h.0 as isize;
     let namen: Vec<String> = namen.iter().map(|s| s.to_string()).collect();
@@ -419,7 +419,7 @@ pub fn kies_in_lijst(h: HWND, namen: &[&str], bevat: &[&str]) -> Result<String, 
     })
 }
 
-/// De waarde van een veld lezen op naam (bijvoorbeeld de eindmarkering in GoldWave).
+/// Read a field value by name (for example the end marker in GoldWave).
 pub fn lees_veld(h: HWND, namen: &[&str]) -> Option<String> {
     for n in namen {
         let hv = h.0 as isize;
@@ -439,7 +439,7 @@ pub fn lees_veld(h: HWND, namen: &[&str]) -> Option<String> {
     None
 }
 
-/// Een veld in een venster invullen op naam (voor GoldWave en dialoogvensters). Probeert de namen op volgorde.
+/// Fill a field in a window by name (for GoldWave and dialogs). Tries the names in order.
 pub fn vul_veld(h: HWND, namen: &[&str], tekst: &str) -> Result<String, String> {
     let mut laatste = String::new();
     for n in namen {
@@ -457,7 +457,7 @@ pub fn vul_veld(h: HWND, namen: &[&str], tekst: &str) -> Result<String, String> 
     Err(laatste)
 }
 
-/// Staat de focus nu in een wachtwoordvak? (Voor het meekijken: wachtwoorden nooit onthouden.)
+/// Is the focus now in a password field? (For watch-along: never remember passwords.)
 pub fn focus_is_wachtwoord() -> bool {
     met_limiet(2, "Checking the focus", |st| unsafe {
         let f = st.auto.GetFocusedElement().map_err(|e| e.to_string())?;
@@ -489,7 +489,7 @@ pub fn focus() -> String {
     uit
 }
 
-/// [C04] Een opdracht uit de menubalk kiezen op naam: ["File", "Save As"], in elke taal.
+/// [C04] Choose a command from the menu bar by name: ["File", "Save As"], in any language.
 pub fn menu(g: &Gegevens) -> Uitkomst {
     let mut stappen: Vec<String> = vec![];
     for deel in g.l("path") {
@@ -516,7 +516,7 @@ pub fn menu_pad(h: HWND, stappen: &[String]) -> Uitkomst {
         let stap2 = stap.clone();
         let r = met_limiet(15, "Choosing from the menu", move |st| unsafe {
             let h = HWND(hv as _);
-            // Eerst in het venster zelf, dan in de open menu's (die zijn losse vensters op het bureaublad).
+            // First in the window itself, then in open menus (those are separate windows on the desktop).
             let mut e = None;
             if i > 0 {
                 let bureau = st.auto.GetRootElement().map_err(|e| e.to_string())?;
@@ -556,7 +556,7 @@ pub fn menu_pad(h: HWND, stappen: &[String]) -> Uitkomst {
         match r {
             Ok(_) => std::thread::sleep(Duration::from_millis(400)),
             Err(e) => {
-                // Menu weer dicht, zodat het programma niet in een open menu blijft staan.
+                // Close the menu again so the program does not stay stuck in an open menu.
                 computer::druk_combinatie(&[0x1B]);
                 computer::druk_combinatie(&[0x1B]);
                 return Err(e);

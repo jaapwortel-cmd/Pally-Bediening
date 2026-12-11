@@ -67,6 +67,7 @@ Name: "starten"; Description: "{cm:NuStarten}"
 Type: files; Name: "{app}\PallyBediening.exe"
 Type: files; Name: "{app}\PallyBediening.exe.vorige"
 Type: files; Name: "{app}\*.txt"
+Type: files; Name: "{app}\*.md"
 Type: filesandordirs; Name: "{group}"
 
 [UninstallRun]
@@ -99,7 +100,7 @@ end;
 
 function HandleidingNaam(Param: String): String;
 begin
-  if ActiveLanguage = 'en' then Result := 'Manual-English.txt' else Result := 'Handleiding.txt';
+  if ActiveLanguage = 'en' then Result := 'Manual-English.md' else Result := 'Handleiding.md';
 end;
 
 // De gekozen taal voor het programma, vóór het starten (en ook bij stil installeren).
