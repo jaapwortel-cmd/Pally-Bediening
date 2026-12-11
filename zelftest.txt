@@ -1,0 +1,18 @@
+OK     antwoord lezen: 2 opdrachten
+OK     onbekende opdracht
+OK     WhatsApp bevestigen: AfstandOpdrachten { bevestigd: ["open Word"], niet_bevestigd: ["sluit alles"] }
+OK     WhatsApp niet twee keer
+OK     inlogscherm beperkt
+OK     relay note weg: Hallo Jaap.
+OK     GoldWave-tijd: 0:01:23.500
+OK     docx maken en lezen: Some(Ok("Created C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\pally-bediening-zelftest-8164\\proef...")) / Ok("Lines 1 to 5 of 5:  Proef Hallo wereld Tweede regel ")
+OK     xlsx maken en lezen: Some(Ok("Created C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\pally-bediening-zelftest-8164\\proef...")) / Ok("Lines 1 to 4 of 4: === Sheet \"Blad1\" === A1=Hallo wereld A2=Tweede regel ")
+OK     pdf maken en lezen: Some(Ok("Created C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\pally-bediening-zelftest-8164\\proef...")) / Ok("Lines 1 to 3 of 3: Proef Hallo wereld Tweede regel")
+OK     txt maken en lezen: Some(Ok("Created C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\pally-bediening-zelftest-8164\\proef...")) / Ok("Lines 1 to 4 of 4: Proef  Hallo wereld Tweede regel")
+OK     rtf maken en lezen: Some(Ok("Created C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\pally-bediening-zelftest-8164\\proef...")) / Ok("Lines 1 to 4 of 4: Proef Hallo wereld Tweede regel ")
+OK     uitleg voor Pally: 18030 tekens
+OK     Handleiding
+OK     Manual
+OK     Privacy
+OK     Privacy EN
+GESLAAGD
